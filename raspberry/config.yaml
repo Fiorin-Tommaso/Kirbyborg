@@ -1,0 +1,48 @@
+serial:
+  port: /dev/ttyACM0
+  baudrate: 115200
+  reconnect_delay_s: 1.0
+map:
+  max_w: TODO_MAX_W
+  max_h: TODO_MAX_H
+  max_levels: TODO_MAX_LEVELS
+  simulation_default: {width: 8, height: 8, levels: 2}
+runtime:
+  game_duration_s: 480
+  state_directory: state
+  periodic_save_s: 2.0
+  return_path_margin: 1.35
+  return_safety_s: 20.0
+  exit_light_s: 5.0
+  seconds_per_tile: TODO_SECONDS_PER_TILE
+  seconds_per_turn: TODO_SECONDS_PER_TURN
+  simulation_seconds_per_tile: 1.0
+  simulation_seconds_per_turn: 0.5
+safety:
+  blue_wait_s: 5.2
+  victim_identification_s: 5.0
+  victim_max_distance_mm: 150
+  unknown_heading_policy: stop
+exploration:
+  dangerous_zone_cost: 50.0
+  blue_revisit_cost: 12.0
+  floating_tile_priority: 3.0
+  unverified_revisit_cost: 1.0
+vision:
+  cameras: TODO_CAMERA_CONFIG
+  confidence_threshold: 0.75
+  color_calibration: TODO_COLOR_CALIBRATION
+  cognitive_center_fraction: 0.10
+  cognitive_ring_midpoints: [0.10, 0.30, 0.50, 0.70, 0.90]
+dispenser:
+  capacity: TODO_KIT_CAPACITY
+  sides: TODO_DISPENSER_SIDES
+  camera_sides: TODO_CAMERA_DISPENSER_SIDE_MAPPING
+hardware:
+  sensor_channel_map: TODO_SENSOR_CHANNEL_MAP
+  encoder_present: TODO_ENCODER_PRESENT
+  drive_geometry: TODO_DRIVE_GEOMETRY
+  wheel_diameter_mm: TODO_WHEEL_DIAMETER_MM
+  track_width_mm: TODO_TRACK_WIDTH_MM
+  robot_footprint_mm: TODO_ROBOT_FOOTPRINT_MM
+  pi_power_separate: TODO_PI_POWER_SEPARATE

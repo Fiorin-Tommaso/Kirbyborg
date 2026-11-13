@@ -1,0 +1,454 @@
+{
+  "synthetic": true,
+  "samples": [
+    {
+      "file": "smiley-harmed-0-0.7.png",
+      "kind": "smiley",
+      "health": "harmed",
+      "rotation": 0,
+      "brightness": 0.7,
+      "seed": 17
+    },
+    {
+      "file": "smiley-harmed-0-1.0.png",
+      "kind": "smiley",
+      "health": "harmed",
+      "rotation": 0,
+      "brightness": 1.0,
+      "seed": 17
+    },
+    {
+      "file": "smiley-harmed-45-0.7.png",
+      "kind": "smiley",
+      "health": "harmed",
+      "rotation": 45,
+      "brightness": 0.7,
+      "seed": 17
+    },
+    {
+      "file": "smiley-harmed-45-1.0.png",
+      "kind": "smiley",
+      "health": "harmed",
+      "rotation": 45,
+      "brightness": 1.0,
+      "seed": 17
+    },
+    {
+      "file": "smiley-harmed-90-0.7.png",
+      "kind": "smiley",
+      "health": "harmed",
+      "rotation": 90,
+      "brightness": 0.7,
+      "seed": 17
+    },
+    {
+      "file": "smiley-harmed-90-1.0.png",
+      "kind": "smiley",
+      "health": "harmed",
+      "rotation": 90,
+      "brightness": 1.0,
+      "seed": 17
+    },
+    {
+      "file": "smiley-harmed-135-0.7.png",
+      "kind": "smiley",
+      "health": "harmed",
+      "rotation": 135,
+      "brightness": 0.7,
+      "seed": 17
+    },
+    {
+      "file": "smiley-harmed-135-1.0.png",
+      "kind": "smiley",
+      "health": "harmed",
+      "rotation": 135,
+      "brightness": 1.0,
+      "seed": 17
+    },
+    {
+      "file": "smiley-harmed-180-0.7.png",
+      "kind": "smiley",
+      "health": "harmed",
+      "rotation": 180,
+      "brightness": 0.7,
+      "seed": 17
+    },
+    {
+      "file": "smiley-harmed-180-1.0.png",
+      "kind": "smiley",
+      "health": "harmed",
+      "rotation": 180,
+      "brightness": 1.0,
+      "seed": 17
+    },
+    {
+      "file": "smiley-harmed-225-0.7.png",
+      "kind": "smiley",
+      "health": "harmed",
+      "rotation": 225,
+      "brightness": 0.7,
+      "seed": 17
+    },
+    {
+      "file": "smiley-harmed-225-1.0.png",
+      "kind": "smiley",
+      "health": "harmed",
+      "rotation": 225,
+      "brightness": 1.0,
+      "seed": 17
+    },
+    {
+      "file": "smiley-harmed-270-0.7.png",
+      "kind": "smiley",
+      "health": "harmed",
+      "rotation": 270,
+      "brightness": 0.7,
+      "seed": 17
+    },
+    {
+      "file": "smiley-harmed-270-1.0.png",
+      "kind": "smiley",
+      "health": "harmed",
+      "rotation": 270,
+      "brightness": 1.0,
+      "seed": 17
+    },
+    {
+      "file": "smiley-harmed-315-0.7.png",
+      "kind": "smiley",
+      "health": "harmed",
+      "rotation": 315,
+      "brightness": 0.7,
+      "seed": 17
+    },
+    {
+      "file": "smiley-harmed-315-1.0.png",
+      "kind": "smiley",
+      "health": "harmed",
+      "rotation": 315,
+      "brightness": 1.0,
+      "seed": 17
+    },
+    {
+      "file": "smiley-stable-0-0.7.png",
+      "kind": "smiley",
+      "health": "stable",
+      "rotation": 0,
+      "brightness": 0.7,
+      "seed": 17
+    },
+    {
+      "file": "smiley-stable-0-1.0.png",
+      "kind": "smiley",
+      "health": "stable",
+      "rotation": 0,
+      "brightness": 1.0,
+      "seed": 17
+    },
+    {
+      "file": "smiley-stable-45-0.7.png",
+      "kind": "smiley",
+      "health": "stable",
+      "rotation": 45,
+      "brightness": 0.7,
+      "seed": 17
+    },
+    {
+      "file": "smiley-stable-45-1.0.png",
+      "kind": "smiley",
+      "health": "stable",
+      "rotation": 45,
+      "brightness": 1.0,
+      "seed": 17
+    },
+    {
+      "file": "smiley-stable-90-0.7.png",
+      "kind": "smiley",
+      "health": "stable",
+      "rotation": 90,
+      "brightness": 0.7,
+      "seed": 17
+    },
+    {
+      "file": "smiley-stable-90-1.0.png",
+      "kind": "smiley",
+      "health": "stable",
+      "rotation": 90,
+      "brightness": 1.0,
+      "seed": 17
+    },
+    {
+      "file": "smiley-stable-135-0.7.png",
+      "kind": "smiley",
+      "health": "stable",
+      "rotation": 135,
+      "brightness": 0.7,
+      "seed": 17
+    },
+    {
+      "file": "smiley-stable-135-1.0.png",
+      "kind": "smiley",
+      "health": "stable",
+      "rotation": 135,
+      "brightness": 1.0,
+      "seed": 17
+    },
+    {
+      "file": "smiley-stable-180-0.7.png",
+      "kind": "smiley",
+      "health": "stable",
+      "rotation": 180,
+      "brightness": 0.7,
+      "seed": 17
+    },
+    {
+      "file": "smiley-stable-180-1.0.png",
+      "kind": "smiley",
+      "health": "stable",
+      "rotation": 180,
+      "brightness": 1.0,
+      "seed": 17
+    },
+    {
+      "file": "smiley-stable-225-0.7.png",
+      "kind": "smiley",
+      "health": "stable",
+      "rotation": 225,
+      "brightness": 0.7,
+      "seed": 17
+    },
+    {
+      "file": "smiley-stable-225-1.0.png",
+      "kind": "smiley",
+      "health": "stable",
+      "rotation": 225,
+      "brightness": 1.0,
+      "seed": 17
+    },
+    {
+      "file": "smiley-stable-270-0.7.png",
+      "kind": "smiley",
+      "health": "stable",
+      "rotation": 270,
+      "brightness": 0.7,
+      "seed": 17
+    },
+    {
+      "file": "smiley-stable-270-1.0.png",
+      "kind": "smiley",
+      "health": "stable",
+      "rotation": 270,
+      "brightness": 1.0,
+      "seed": 17
+    },
+    {
+      "file": "smiley-stable-315-0.7.png",
+      "kind": "smiley",
+      "health": "stable",
+      "rotation": 315,
+      "brightness": 0.7,
+      "seed": 17
+    },
+    {
+      "file": "smiley-stable-315-1.0.png",
+      "kind": "smiley",
+      "health": "stable",
+      "rotation": 315,
+      "brightness": 1.0,
+      "seed": 17
+    },
+    {
+      "file": "smiley-unharmed-0-0.7.png",
+      "kind": "smiley",
+      "health": "unharmed",
+      "rotation": 0,
+      "brightness": 0.7,
+      "seed": 17
+    },
+    {
+      "file": "smiley-unharmed-0-1.0.png",
+      "kind": "smiley",
+      "health": "unharmed",
+      "rotation": 0,
+      "brightness": 1.0,
+      "seed": 17
+    },
+    {
+      "file": "smiley-unharmed-45-0.7.png",
+      "kind": "smiley",
+      "health": "unharmed",
+      "rotation": 45,
+      "brightness": 0.7,
+      "seed": 17
+    },
+    {
+      "file": "smiley-unharmed-45-1.0.png",
+      "kind": "smiley",
+      "health": "unharmed",
+      "rotation": 45,
+      "brightness": 1.0,
+      "seed": 17
+    },
+    {
+      "file": "smiley-unharmed-90-0.7.png",
+      "kind": "smiley",
+      "health": "unharmed",
+      "rotation": 90,
+      "brightness": 0.7,
+      "seed": 17
+    },
+    {
+      "file": "smiley-unharmed-90-1.0.png",
+      "kind": "smiley",
+      "health": "unharmed",
+      "rotation": 90,
+      "brightness": 1.0,
+      "seed": 17
+    },
+    {
+      "file": "smiley-unharmed-135-0.7.png",
+      "kind": "smiley",
+      "health": "unharmed",
+      "rotation": 135,
+      "brightness": 0.7,
+      "seed": 17
+    },
+    {
+      "file": "smiley-unharmed-135-1.0.png",
+      "kind": "smiley",
+      "health": "unharmed",
+      "rotation": 135,
+      "brightness": 1.0,
+      "seed": 17
+    },
+    {
+      "file": "smiley-unharmed-180-0.7.png",
+      "kind": "smiley",
+      "health": "unharmed",
+      "rotation": 180,
+      "brightness": 0.7,
+      "seed": 17
+    },
+    {
+      "file": "smiley-unharmed-180-1.0.png",
+      "kind": "smiley",
+      "health": "unharmed",
+      "rotation": 180,
+      "brightness": 1.0,
+      "seed": 17
+    },
+    {
+      "file": "smiley-unharmed-225-0.7.png",
+      "kind": "smiley",
+      "health": "unharmed",
+      "rotation": 225,
+      "brightness": 0.7,
+      "seed": 17
+    },
+    {
+      "file": "smiley-unharmed-225-1.0.png",
+      "kind": "smiley",
+      "health": "unharmed",
+      "rotation": 225,
+      "brightness": 1.0,
+      "seed": 17
+    },
+    {
+      "file": "smiley-unharmed-270-0.7.png",
+      "kind": "smiley",
+      "health": "unharmed",
+      "rotation": 270,
+      "brightness": 0.7,
+      "seed": 17
+    },
+    {
+      "file": "smiley-unharmed-270-1.0.png",
+      "kind": "smiley",
+      "health": "unharmed",
+      "rotation": 270,
+      "brightness": 1.0,
+      "seed": 17
+    },
+    {
+      "file": "smiley-unharmed-315-0.7.png",
+      "kind": "smiley",
+      "health": "unharmed",
+      "rotation": 315,
+      "brightness": 0.7,
+      "seed": 17
+    },
+    {
+      "file": "smiley-unharmed-315-1.0.png",
+      "kind": "smiley",
+      "health": "unharmed",
+      "rotation": 315,
+      "brightness": 1.0,
+      "seed": 17
+    },
+    {
+      "file": "cognitive-0.png",
+      "kind": "cognitive",
+      "health": "unharmed",
+      "colors": [
+        "yellow",
+        "blue",
+        "red",
+        "black",
+        "green"
+      ],
+      "seed": 17
+    },
+    {
+      "file": "cognitive-1.png",
+      "kind": "cognitive",
+      "health": "stable",
+      "colors": [
+        "green",
+        "yellow",
+        "yellow",
+        "yellow",
+        "yellow"
+      ],
+      "seed": 17
+    },
+    {
+      "file": "cognitive-2.png",
+      "kind": "cognitive",
+      "health": "harmed",
+      "colors": [
+        "yellow",
+        "yellow",
+        "yellow",
+        "yellow",
+        "blue"
+      ],
+      "seed": 17
+    },
+    {
+      "file": "cognitive-3.png",
+      "kind": "cognitive",
+      "health": null,
+      "colors": [
+        "blue",
+        "blue",
+        "blue",
+        "blue",
+        "blue"
+      ],
+      "seed": 17
+    },
+    {
+      "file": "cognitive-4.png",
+      "kind": "cognitive",
+      "health": null,
+      "colors": [
+        "magenta",
+        "magenta",
+        "magenta",
+        "magenta",
+        "magenta"
+      ],
+      "seed": 17
+    }
+  ]
+}
