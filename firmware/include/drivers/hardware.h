@@ -77,7 +77,7 @@ class MotorDriver {
 public:
     explicit MotorDriver(config::Calibration& c): c_(c) {}
     bool begin() {
-        enabled_ = config::HARDWARE_CONFIRMED && valid(TODO_PIN_M1_PWM) && valid(TODO_PIN_M2_PWM) && valid(TODO_PIN_M1_DIR) && valid(TODO_PIN_M2_DIR);
+        enabled_ = config::HW_MOTORS_CONFIRMED && valid(TODO_PIN_M1_PWM) && valid(TODO_PIN_M2_PWM) && valid(TODO_PIN_M1_DIR) && valid(TODO_PIN_M2_DIR);
         if (enabled_) {
             pinMode(TODO_PIN_M1_PWM, OUTPUT); pinMode(TODO_PIN_M2_PWM, OUTPUT);
             pinMode(TODO_PIN_M1_DIR, OUTPUT); pinMode(TODO_PIN_M2_DIR, OUTPUT);
@@ -110,9 +110,9 @@ private:
 
 class Button {
 public:
-    void begin() { if (TODO_PIN_START_BUTTON >= 0) pinMode(TODO_PIN_START_BUTTON, INPUT_PULLUP); }
+    void begin() { if (config::HW_BUTTON_CONFIRMED && TODO_PIN_START_BUTTON >= 0) pinMode(TODO_PIN_START_BUTTON, INPUT_PULLUP); }
     bool pressed(uint32_t now) {
-        if (TODO_PIN_START_BUTTON < 0) return false;
+        if (!config::HW_BUTTON_CONFIRMED || TODO_PIN_START_BUTTON < 0) return false;
         const bool reading = digitalRead(TODO_PIN_START_BUTTON) == LOW;
         if (reading != raw_) { raw_ = reading; changed_ = now; }
         if (now - changed_ >= config::BUTTON_DEBOUNCE_MS && stable_ != raw_) { stable_ = raw_; return stable_; }
@@ -128,12 +128,12 @@ public:
 };
 class IdentificationLight {
 public:
-    bool begin() { if (TODO_PIN_IDENTIFICATION_LIGHT < 0) return false; pinMode(TODO_PIN_IDENTIFICATION_LIGHT, OUTPUT); off(); return true; }
-    bool start(uint8_t mode, uint32_t now) { if (TODO_PIN_IDENTIFICATION_LIGHT < 0 || mode > 2) return false; mode_ = mode; since_ = now; tick(now); return true; }
+    bool begin() { if (!config::HW_LED_CONFIRMED || TODO_PIN_IDENTIFICATION_LIGHT < 0) return false; pinMode(TODO_PIN_IDENTIFICATION_LIGHT, OUTPUT); off(); return true; }
+    bool start(uint8_t mode, uint32_t now) { if (!config::HW_LED_CONFIRMED || TODO_PIN_IDENTIFICATION_LIGHT < 0 || mode > 2) return false; mode_ = mode; since_ = now; tick(now); return true; }
     bool tick(uint32_t now) {
-        if (TODO_PIN_IDENTIFICATION_LIGHT < 0) return false;
+        if (!config::HW_LED_CONFIRMED || TODO_PIN_IDENTIFICATION_LIGHT < 0) return false;
         const uint32_t elapsed = now - since_;
-        if (mode_ && elapsed >= config::LIGHT_DURATION_MS) { off(); return true; }
+        if (mode_ && elapsed >= config::LIGHT_DURATION_MS + config::LIGHT_MARGIN_MS) { off(); return true; }
         digitalWrite(TODO_PIN_IDENTIFICATION_LIGHT, mode_ == 1 || (mode_ == 2 && (elapsed / config::LIGHT_HALF_PERIOD_MS) % 2 == 0) ? HIGH : LOW);
         return false;
     }
@@ -144,9 +144,9 @@ private:
 };
 class KitDispenser {
 public:
-    bool begin() { if (TODO_PIN_SERVO < 0) return false; servo_.attach(TODO_PIN_SERVO); servo_.write(config::SERVO_HOME_DEG); return true; }
+    bool begin() { if (!config::HW_SERVO_CONFIRMED || TODO_PIN_SERVO < 0) return false; servo_.attach(TODO_PIN_SERVO); servo_.write(config::SERVO_HOME_DEG); return true; }
     bool start(uint8_t count, uint8_t side, uint32_t now) {
-        if (TODO_PIN_SERVO < 0 || count == 0 || side != 0 || remaining_ != 0) return false;
+        if (!config::HW_SERVO_CONFIRMED || TODO_PIN_SERVO < 0 || count == 0 || side != 0 || remaining_ != 0) return false;
         remaining_ = count; phase_ = 1; since_ = now; servo_.write(config::SERVO_RELEASE_DEG); return true;
     }
     bool tick(uint32_t now, bool& kitReleased) {
@@ -169,17 +169,20 @@ class SensorArray {
 public:
     SensorArray(I2CMux& mux, config::Calibration& c): mux_(mux), c_(c) {}
     void begin() {
-        if (!config::TODO_SENSOR_MAP_CONFIRMED) return;
+        if (!config::HW_MUX_SENSORS_CONFIRMED && !config::HW_IMU_CONFIRMED) return;
         Wire.begin(); Wire.setClock(config::I2C_CLOCK_HZ); Wire.setWireTimeout(config::I2C_TIMEOUT_US, true);
-        for (uint8_t i = 0; i < config::MAX_SENSOR_COUNT; ++i) {
-            const auto& slot = config::TODO_SENSOR_CHANNEL_MAP[i];
-            if (slot.kind == config::SensorKind::Disabled || !mux_.select(slot.channel)) continue;
-            if (slot.kind == config::SensorKind::ToF) { available_[i] = tof_[i].begin(0x29, &Wire); if (available_[i]) { tof_[i].setTimingBudget(config::TOF_BUDGET_MS); available_[i] = tof_[i].startRanging(); } }
-            else { available_[i] = floor_[i].begin(); if (available_[i]) floor_[i].enableColor(true); }
+        if (config::HW_MUX_SENSORS_CONFIRMED) {
+            for (uint8_t i = 0; i < config::MAX_SENSOR_COUNT; ++i) {
+                const auto& slot = config::TODO_SENSOR_CHANNEL_MAP[i];
+                if (slot.kind == config::SensorKind::Disabled || !mux_.select(slot.channel)) continue;
+                if (slot.kind == config::SensorKind::ToF) { available_[i] = tof_[i].begin(0x29, &Wire); if (available_[i]) { tof_[i].setTimingBudget(config::TOF_BUDGET_MS); available_[i] = tof_[i].startRanging(); } }
+                else { available_[i] = floor_[i].begin(); if (available_[i]) floor_[i].enableColor(true); }
+            }
         }
-        mux_.select(config::TODO_IMU_BUS_CHANNEL);
-        imuReady_ = imu_.begin(config::TODO_MPU6050_ADDRESS, &Wire);
-        if (imuReady_) { imu_.setAccelerometerRange(MPU6050_RANGE_4_G); imu_.setGyroRange(MPU6050_RANGE_500_DEG); imu_.setFilterBandwidth(MPU6050_BAND_21_HZ); }
+        if (config::HW_IMU_CONFIRMED && mux_.select(config::TODO_IMU_BUS_CHANNEL)) {
+            imuReady_ = imu_.begin(config::TODO_MPU6050_ADDRESS, &Wire);
+            if (imuReady_) { imu_.setAccelerometerRange(MPU6050_RANGE_4_G); imu_.setGyroRange(MPU6050_RANGE_500_DEG); imu_.setFilterBandwidth(MPU6050_BAND_21_HZ); }
+        }
     }
     void tick(uint32_t now, Measurements& m) {
         if (Wire.getWireTimeoutFlag()) { Wire.clearWireTimeoutFlag(); Wire.end(); Wire.begin(); Wire.setClock(config::I2C_CLOCK_HZ); Wire.setWireTimeout(config::I2C_TIMEOUT_US, true); mux_.invalidate(); }

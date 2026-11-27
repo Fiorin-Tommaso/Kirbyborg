@@ -2,93 +2,73 @@
 
 ## Stato dell'analisi
 
-**Milestone M0 — analisi parziale per allegati mancanti.** Nei materiali disponibili è presente il solo regolamento. I file `Schematic_Kirby_2026-11-13.pdf` e `Schematic_Kirby_2026-11-13__1_.pdf` non sono stati trovati; non è quindi stato possibile estrarne il testo, renderizzare le pagine, seguire i collegamenti o confrontare le due revisioni.
+**Analisi parziale su `Schematic_Kirby_2026-11-13.pdf` (1 pagina, vettoriale EasyEDA).**
+Il secondo file `Schematic_Kirby_2026-11-13__1_.pdf` **non è presente** in `docs/inputs/`: non è quindi possibile confrontare le due revisioni.
 
-Di conseguenza:
-
-- nessun collegamento della PCB è classificato come verificato visivamente;
-- le informazioni riportate nel prompt sono trattate come **ipotesi da verificare**, non come netlist;
-- non viene assegnato alcun pin numerico non supportato dagli allegati;
-- `D2` non viene assegnato ad alcun pin del Mega.
+Tutte le connessioni marcate `certo` sono state verificate visivamente sul rendering di `Schematic_Kirby_2026-11-13.pdf`. Tutto ciò che non compare sullo schema resta `TODO` e non viene assegnato nel firmware. `D2` non viene assegnato ad alcun pin del Mega.
 
 ### Fonti
 
 | Fonte | Stato | Uso |
 |---|---|---|
-| `docs/inputs/RCJRescueMaze2027-draft.pdf` | Disponibile, 32 pagine, aggiornato al 2026-09-08 | Regolamento |
-| `Schematic_Kirby_2026-11-13.pdf` | **Mancante** | Netlist e pinout non verificabili |
-| `Schematic_Kirby_2026-11-13__1_.pdf` | **Mancante** | Confronto revisioni non eseguibile |
-| Prompt di progetto | Disponibile | Elenco preliminare di componenti e net |
-| [NXP MC33926 datasheet](https://www.nxp.com/docs/en/data-sheet/MC33926.pdf) | Verificato | Polarità elettrica di `D1`/`D2` |
+| `docs/inputs/RCJRescueMaze2027-draft.pdf` | Disponibile, 32 pagine, agg. 2026-09-08 | Regolamento |
+| `docs/inputs/Schematic_Kirby_2026-11-13.pdf` | **Disponibile, 1 pagina** (90.529 B) | Netlist verificata visivamente |
+| `docs/inputs/Schematic_Kirby_2026-11-13__1_.pdf` | **Mancante** | Confronto revisioni non eseguibile |
+| [NXP MC33926 datasheet](https://www.nxp.com/docs/en/data-sheet/MC33926.pdf) | Verificato | Polarità `D1`/`D2` (attivo basso) e assenza `M2FB` su carrier a 17 pin |
 
 Impronta SHA-256 del regolamento analizzato: `064cdfb33c52b6dbae14b4855583cc3dcb25d0a502b3d9fd6bcc02beaf7a6972`.
 
 ## Criterio di certezza
 
-- **certo**: dato verificato direttamente su una fonte tecnica disponibile; per la PCB richiederà anche la verifica sullo schema o sulla scheda.
-- **dedotto**: informazione fornita dal prompt o conseguenza dell'architettura, ancora da verificare sullo schema.
-- **TODO**: dato assente, ambiguo o non determinabile; richiede una risposta o una misura.
+- **certo**: verificato direttamente sullo schema `Schematic_Kirby_2026-11-13.pdf` o sul datasheet.
+- **dedotto**: conseguenza elettrica o assunzione di lavoro da verificare con misura / `i2c_scan`.
+- **TODO**: dato assente sullo schema o non determinabile senza risposta hardware (Sezione 2).
 
-## Tabella preliminare segnale → pin
+## Tabella segnale → pin
 
-I nomi `TODO_PIN_...` sono segnaposto per la successiva generazione di `firmware/include/pins.h`; non rappresentano assegnazioni elettriche.
+I nomi `TODO_PIN_...` sono usati da `shared/generate_pins.py` per generare `firmware/include/pins.h`. Solo le righe con certezza `certo` ricevono un numero di pin; le altre restano `UNASSIGNED_PIN = -1`.
 
 | Segnale | Componente/pin | Pin Mega | Note | Certezza |
 |---|---|---:|---|---|
-| `M1PWM` | U3, ingresso PWM canale 1 | `TODO_PIN_M1_PWM` | Net indicata nel prompt; piedino U3 e routing da seguire sullo schema | TODO |
-| `M1DIR` | U3, direzione canale 1 | `TODO_PIN_M1_DIR` | Verificare associazione al canale motore sinistro/destro | TODO |
-| `M2PWM` | U3, ingresso PWM canale 2 | `TODO_PIN_M2_PWM` | Net indicata nel prompt; piedino U3 e routing da seguire sullo schema | TODO |
-| `M2DIR` | U3, direzione canale 2 | `TODO_PIN_M2_DIR` | Verificare associazione al canale motore sinistro/destro | TODO |
-| `M1FB` | U3, current sense canale 1 | `TODO_PIN_M1_FB` | Ingresso analogico; verificare fattore di conversione e presenza di `M2FB` | TODO |
-| `SF` | U3, status flag | `TODO_PIN_MOTOR_SF` | Verificare se i flag dei due driver sono separati o collegati | TODO |
-| `D2` | U3/carrier MC33926 | **Nessuna assegnazione** | Secondo il prompt non è connesso sulla PCB e sarà cablato con filo volante; destinazione da definire | TODO |
-| `SDA` | U11 e U2, bus I2C principale | 20 | Funzione standard del Mega e valore indicato nel prompt; connessione PCB non verificata | dedotto |
-| `SCL` | U11 e U2, bus I2C principale | 21 | Funzione standard del Mega e valore indicato nel prompt; connessione PCB non verificata | dedotto |
-| `SDA1`/`SCL1` | CN1 tramite U2, canale 1 | Tramite mux | Un solo sensore con indirizzo fisso per canale; piedinatura CN1 da verificare | dedotto |
-| `SDA2`/`SCL2` | CN2 tramite U2, canale 2 | Tramite mux | Numerazione logica del canale TCA da verificare: il nome net potrebbe non coincidere con l'indice 0–7 | dedotto |
-| `SDA3`/`SCL3` | CN3 tramite U2, canale 3 | Tramite mux | Sensore e orientamento sconosciuti | dedotto |
-| `SDA4`/`SCL4` | CN4 tramite U2, canale 4 | Tramite mux | Sensore e orientamento sconosciuti | dedotto |
-| `SDA5`/`SCL5` | CN5 tramite U2, canale 5 | Tramite mux | Sensore e orientamento sconosciuti | dedotto |
-| `SDA6`/`SCL6` | CN6 e possibilmente U1 | Tramite mux oppure bus principale | La ripetizione delle net è ambigua senza schema; verificare se MPU-6050 è dietro il mux | TODO |
-| `A0`, `A1`, `A2` | U2, selezione indirizzo | Non necessariamente al Mega | Determinano l'indirizzo del mux, tipicamente nella famiglia `0x70`–`0x77`; valore non assunto | TODO |
-| `RST` | U2, reset | `TODO_PIN_TCA9548A_RST` se pilotato | Verificare pull-up, collegamento a reset del Mega o GPIO | TODO |
-| `XDA`, `XCL` | U1, bus ausiliario MPU-6050 | Non assegnato | Verificare se non connessi, usati o collegati ad altro | TODO |
-| `AD0` | U1, selezione indirizzo MPU-6050 | Non necessariamente al Mega | Determina `0x68`/`0x69`; livello e routing sconosciuti | TODO |
-| `INT` | U1, interrupt MPU-6050 | `TODO_PIN_IMU_INT` se collegato | Il polling resta possibile, ma il collegamento va verificato | TODO |
-| `RN1`, `RN2` | Resistor network | Non applicabile | Probabili pull-up I2C secondo il prompt; valore, lati e tensione da verificare | dedotto |
-| `12V`, `12V-S`, `15V-S` | Alimentazione | Non applicabile | Relazioni, regolatori e carichi non ricostruibili senza schema | TODO |
-| `GND-S1`, `GND-S2` | SW1/alimentazione | Non applicabile | Verificare comune di massa e funzione dell'interruttore | TODO |
-| `+5V` | Alimentazione logica | Non applicabile | Verificare sorgente, carico e compatibilità dei moduli | TODO |
-| `TCA9548A INTERNAL` | U12, connettore 2 pin | Non assegnato | Funzione ignota; non collegare fino alla verifica | TODO |
-| Servo dispenser | Connettore non presente nel prompt | `TODO_PIN_SERVO` | Modello servo, alimentazione e numero lati da definire | TODO |
-| Identification Light | LED/display non presente nel prompt | `TODO_PIN_IDENTIFICATION_LIGHT` | Un solo dispositivo dedicato a vittime ed exit bonus | TODO |
-| Pulsante start | Non presente nel prompt | `TODO_PIN_START_BUTTON` | Un solo pulsante fisico binario visibile all'arbitro | TODO |
-| Interruttore taglio | Non presente nel prompt | `TODO_PIN_POWER_CUT_SENSE` se serve telemetria | Deve agire elettricamente su Mega e motori, non sul Pi; non richiede necessariamente un GPIO | TODO |
-| Encoder sinistro | Non presente nel prompt | `TODO_PIN_ENCODER_LEFT_A`, `TODO_PIN_ENCODER_LEFT_B` | Numero canali e interrupt da definire solo se gli encoder esistono | TODO |
-| Encoder destro | Non presente nel prompt | `TODO_PIN_ENCODER_RIGHT_A`, `TODO_PIN_ENCODER_RIGHT_B` | Numero canali e interrupt da definire solo se gli encoder esistono | TODO |
-| Seriale Pi ↔ Mega | Mega `Serial` / Pi `/dev/ttyACM0` | USB, nessun GPIO aggiunto | Assunzione di lavoro USB; se UART su pin serve adattamento 5 V ↔ 3,3 V | dedotto |
-| Camera | Raspberry Pi | Non applicabile | Modello, CSI/USB, numero e posizione da definire | TODO |
+| `M1PWM` | U3 pin 1 (`M1PWM`) | `TODO_PIN_M1_PWM = 12` | U11 pin 80 (`12`, Timer1 `OC1B`) → U3 pin 1 | certo |
+| `M1DIR` | U3 pin 2 (`M1DIR`) | `TODO_PIN_M1_DIR = 10` | U11 pin 78 (`10`) → U3 pin 2 | certo |
+| `M2PWM` | U3 pin 11 (`M2PWM`) | `TODO_PIN_M2_PWM = 9` | U11 pin 77 (`9`, Timer2 `OC2B`) → U3 pin 11 | certo |
+| `M2DIR` | U3 pin 10 (`M2DIR`) | `TODO_PIN_M2_DIR = 8` | U11 pin 76 (`8`) → U3 pin 10 | certo |
+| `M1FB` | U3 pin 3 (`M1FB`) | `TODO_PIN_M1_FB` | Non connesso sullo schema; richiede cablaggio analogico se usato | TODO |
+| `M2FB` | U3 (assente) | Non presente | Il carrier U3 a 17 pin non espone `M2FB`: stallo M2 rilevabile solo indirettamente (yaw/ToF/odometria) | certo |
+| `SF` | U3 pin 6 (`SF`) | `TODO_PIN_MOTOR_SF` | Non connesso sullo schema; se cablato, attivo basso (`INPUT_PULLUP`) | TODO |
+| `D2` | U3 pin 5 (`D2`) | **Nessuna assegnazione** | Non connesso sullo schema; richiede filo volante e istruzione esplicita prima di ogni assegnazione firmware | TODO |
+| `VDD` (U3) | U3 pin 4, pin 9 | Non connesso sullo schema | **Attenzione:** entrambi i `VDD` di U3 risultano non collegati su `Schematic_Kirby_2026-11-13.pdf` — verificare sul carrier/PCB prima di alimentare | TODO |
+| `SDA` | U11 pin 62 → U2 pin 3 (`SDA-A`) | 20 | Bus I2C principale del Mega verso TCA9548A (`U2`) | certo |
+| `SCL` | U11 pin 61 → U2 pin 4 (`SCL-A`) | 21 | Bus I2C principale del Mega verso TCA9548A (`U2`) | certo |
+| `SD0`/`SC0` | U2 pin 9/10 → `CN1` pin 3/4 (`SDA`/`SCL`) | Canale mux 0 | `CN1`: 1=`GND`, 2=`+5V`, 3=`SDA`, 4=`SCL`, 5=NC, 6=`GND`. Quale sensore è collegato resta `TODO` | certo |
+| `SD1`/`SC1` | U2 pin 11/12 → `CN3` pin 3/4 (`SDA1`/`SCL1`) | Canale mux 1 | Nota: il canale 1 va a **CN3**, non CN2. Quale sensore è collegato resta `TODO` | certo |
+| `SD2`/`SC2` | U2 pin 24/23 → `CN2` pin 3/4 (`SDA2`/`SCL2`) | Canale mux 2 | Nota: il canale 2 va a **CN2**, non CN3. Quale sensore è collegato resta `TODO` | certo |
+| `SD3`/`SC3` | U2 pin 22/21 → `CN5` pin 3/4 (`SDA3`/`SCL3`) | Canale mux 3 | Nota: il canale 3 va a **CN5**. Quale sensore è collegato resta `TODO` | certo |
+| `SD4`/`SC4` | U2 pin 20/19 → `CN6` pin 3/4 (`SDA4`/`SCL4`) | Canale mux 4 | Nota: il canale 4 va a **CN6**. Quale sensore è collegato resta `TODO` | certo |
+| `SD5`/`SC5` | U2 pin 18/17 → `CN4` pin 3/4 (`SDA5`/`SCL5`) | Canale mux 5 | Nota: il canale 5 va a **CN4**. Quale sensore è collegato resta `TODO` | certo |
+| `SD6`/`SC6` | U2 pin 16/15 → `U1` pin 4/3 (`SDA6`/`SCL6`) | Canale mux 6 | `U1` (`MOD-MPU-6050`) è dietro il mux sul canale **6** (`TODO_IMU_BUS_CHANNEL = 6`) | certo |
+| `SD7`/`SC7` | U2 pin 14/13 | Canale mux 7 | Non connesso sullo schema | certo |
+| `A0`, `A1`, `A2` | U2 pin 6, 7, 8 | Non connessi sullo schema | Tipicamente `0x70` se il modulo ha pull-down interni; verificare con `i2c_scan` | dedotto |
+| `RST` | U2 pin 5 | `TODO_PIN_TCA9548A_RST` | Non connesso sullo schema; verificare se il modulo TCA9548A ha pull-up su `RST` | TODO |
+| `AD0`, `INT`, `XDA`, `XCL` | U1 pin 7, 8, 5, 6 | Non connessi sullo schema | Con `AD0` flottante/pull-down su MOD-MPU-6050 l'indirizzo tipico è `0x68`; verificare con `i2c_scan` | dedotto |
+| `RN1`, `RN2` | Reti resistori I2C | `+5V` pull-up | `RN1` tira a `+5V` `SDA/SCL/SDA1/SCL1`; `RN2` tira a `+5V` `SDA2..SCL4`. Verificare compatibilità 5 V dei moduli sensore collegati a CN1–CN6 | certo |
+| `SW1`, `U12` | Interruttore e connettore 2 pin | Alimentazione `12V` | `U12` pin 1 → `SW1` pin 2; `SW1` pin 1 → `12V`. Presenti pad `12V-S`, `5V-S`, `GND-S1`, `GND-S2` | certo |
+| Servo dispenser | Non presente sullo schema | `TODO_PIN_SERVO` | Cablaggio esterno alla PCB; modello, pin e alimentazione da confermare | TODO |
+| Identification Light | Non presente sullo schema | `TODO_PIN_IDENTIFICATION_LIGHT` | Cablaggio esterno alla PCB; pin da confermare | TODO |
+| Pulsante start | Non presente sullo schema | `TODO_PIN_START_BUTTON` | Cablaggio esterno alla PCB; pin da confermare | TODO |
+| Interruttore taglio | Non presente sullo schema | `TODO_PIN_POWER_CUT_SENSE` | Telemetria opzionale; separazione Pi da verificare elettricamente | TODO |
+| Encoder | Non presenti sullo schema | `TODO_PIN_ENCODER_LEFT_A`, `TODO_PIN_ENCODER_LEFT_B`, `TODO_PIN_ENCODER_RIGHT_A`, `TODO_PIN_ENCODER_RIGHT_B` | Assenti sullo schema; da confermare nella Sezione 2 | TODO |
+| Seriale Pi ↔ Mega | Mega `Serial` / Pi `/dev/ttyACM0` | USB | Assunzione di lavoro USB; nessun pin UART assegnato | dedotto |
 
-## Verifica specifica di `D2`
+## Verifica specifica di `D2`, PWM, livelli logici e `RST`
 
-Il datasheet NXP MC33926, tabella delle funzioni dei pin a pagina 5, definisce `D2` come **Disable input 2 (active-low)**:
-
-- `D2 = LOW`: `OUT1` e `OUT2` sono in alta impedenza;
-- per non disabilitare le uscite tramite `D2`, il segnale deve essere portato a `HIGH`;
-- il datasheet indica un ingresso Schmitt trigger con circa 80 µA di sink e condizione predefinita disabilitata: il segnale non deve essere lasciato flottante.
-
-Questa verifica riguarda **solo la polarità del chip**. Non stabilisce il circuito presente sul carrier Pololu, il livello logico ammesso dal cablaggio né il pin Mega da usare. Il collegamento volante sarà progettato dopo aver verificato schema, carrier e alimentazione; fino ad allora il firmware non conterrà alcuna assegnazione per `D2`.
+1. **`D2` (MC33926):** Confermato non connesso su `Schematic_Kirby_2026-11-13.pdf` (U3 pin 5 flottante). Da datasheet NXP (p. 5), `D2` è attivo basso: con filo staccato o flottante le uscite vanno in alta impedenza (fail-safe passivo, salvo pull-up interno del carrier). Rimane fuori dal firmware fino a istruzione esplicita.
+2. **Timer PWM:** `M1PWM = 12` usa **Timer1** (`OC1B`), `M2PWM = 9` usa **Timer2** (`OC2B`). `Servo.h` su Arduino Mega usa prima Timer5, quindi non entra in conflitto con un solo servo. La frequenza PWM di default `analogWrite()` è ~490 Hz su Timer1 e Timer2; il carrier MC33926 accetta fino a 20 kHz (un prescaler=1 darebbe ~31,4 kHz, oltre specifica; prescaler=8 darebbe ~3,92 kHz — da valutare solo dopo test su banco).
+3. **Livelli logici 3,3 V / 5 V:** I connettori CN1–CN6 e U1 sono alimentati a `+5V` con pull-up `RN1/RN2` verso `+5V`. I moduli breakout (VL53L1X, APDS9960, MOD-MPU-6050) devono integrare regolatore e level shifter 5 V ↔ 3,3 V; chip nudi a 3,3 V si danneggerebbero.
+4. **`RST` del TCA9548A:** Sullo schema è flottante; verificare che il breakout U2 abbia pull-up integrato su `RST`, altrimenti il mux può resettarsi casualmente.
+5. **Alimentazione servo:** Non è presente su questa PCB; dovrà essere prelevata da un regolatore 5 V dedicato (non dal regolatore lineare del Mega) per evitare brown-out durante il rilascio kit.
 
 ## Confronto delle due revisioni dello schema
 
-Non è possibile affermare che i due schemi siano identici o diversi. Quando saranno disponibili, la verifica comprenderà:
-
-1. hash e metadati dei due file;
-2. confronto del testo estratto per componenti, net e valori;
-3. rendering delle pagine alla stessa risoluzione e confronto visivo;
-4. controllo specifico di U1, U2, U3, U11, U12, CN1–CN6, RN1/RN2 e SW1;
-5. registrazione di ogni differenza in questa tabella, senza sovrascrivere silenziosamente una revisione con l'altra.
-
-## Output per la milestone successiva
-
-`firmware/include/pins.h` è generato da questa tabella. Tutti i pin ignoti restano `UNASSIGNED_PIN=-1`. Solo dopo conferma esplicita, nella colonna Pin Mega mantenere il simbolo nella forma `SIMBOLO = numero` e impostare la certezza della riga a `certo`: il generatore accetta soltanto pin Mega 0–69 su righe verificate e rifiuta assegnazioni conflittuali. Non sostituire il simbolo con il solo numero. Non introdurre una voce D2: richiede istruzioni separate. I test del generatore usano esclusivamente numeri sintetici di fixture, non assegnazioni reali.
+`Schematic_Kirby_2026-11-13__1_.pdf` **non è stato fornito**: non è possibile eseguire il confronto hash/testo/rendering fra le due revisioni. Appena disponibile verrà confrontato senza sovrascrivere i risultati di `Schematic_Kirby_2026-11-13.pdf`.

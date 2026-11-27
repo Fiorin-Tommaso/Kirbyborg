@@ -4,7 +4,18 @@
 #include "pins.h"
 
 namespace rescue::config {
-constexpr bool HARDWARE_CONFIRMED = false;
+// Granular subsystem hardware-confirmation flags (F1).
+// Allows bench-testing sensors/IMU without enabling motors or unverified actuators.
+constexpr bool HW_MUX_SENSORS_CONFIRMED = false;
+constexpr bool HW_IMU_CONFIRMED = true;   // U1 MOD-MPU-6050 verified on mux channel 6
+constexpr bool HW_MOTORS_CONFIRMED = false; // D2 unassigned, U3 VDD unconnected on schematic
+constexpr bool HW_SERVO_CONFIRMED = false;
+constexpr bool HW_LED_CONFIRMED = false;
+constexpr bool HW_BUTTON_CONFIRMED = false;
+constexpr bool HW_ENCODER_CONFIRMED = false;
+constexpr bool HARDWARE_CONFIRMED =
+    HW_MUX_SENSORS_CONFIRMED && HW_IMU_CONFIRMED && HW_MOTORS_CONFIRMED &&
+    HW_SERVO_CONFIRMED && HW_LED_CONFIRMED && HW_BUTTON_CONFIRMED;
 constexpr uint32_t SERIAL_BAUD = 115200;
 constexpr uint32_t I2C_CLOCK_HZ = 400000;
 constexpr uint32_t I2C_TIMEOUT_US = 3000;
@@ -14,6 +25,9 @@ constexpr uint16_t TELEMETRY_PERIOD_MS = 100;
 constexpr uint16_t BUTTON_DEBOUNCE_MS = 40;
 constexpr uint16_t BLUE_WAIT_MS = 5200;
 constexpr uint16_t LIGHT_DURATION_MS = 5000;
+// A2-3: add an explicit margin so the LED completes a full 5 s even with jitter.
+// Total blink time = LIGHT_DURATION_MS + LIGHT_MARGIN_MS before the LED turns off.
+constexpr uint16_t LIGHT_MARGIN_MS = 200;
 constexpr uint16_t LIGHT_HALF_PERIOD_MS = 500;
 constexpr uint16_t IMU_BIAS_SAMPLES = 150;
 constexpr uint16_t TOF_BUDGET_MS = 20;
@@ -31,11 +45,12 @@ constexpr uint16_t MIRROR_CAPACITY = 512;
 constexpr uint16_t RESTORE_MAX_STREAM_BYTES = 60000;
 constexpr uint8_t TODO_TCA9548A_ADDRESS = 0x70;
 constexpr uint8_t TODO_MPU6050_ADDRESS = 0x68;
-constexpr int8_t TODO_IMU_BUS_CHANNEL = -1;
+// Verified on Schematic_Kirby_2026-11-13.pdf: U1 (MOD-MPU-6050) is on TCA9548A SD6/SC6.
+constexpr int8_t TODO_IMU_BUS_CHANNEL = 6;
 constexpr uint8_t TODO_KIT_CAPACITY = 0;
 constexpr bool TODO_DISPENSER_BOTH_SIDES = false;
 constexpr bool TODO_ENCODER_PRESENT = false;
-constexpr bool TODO_SENSOR_MAP_CONFIRMED = false;
+constexpr bool TODO_SENSOR_MAP_CONFIRMED = HW_MUX_SENSORS_CONFIRMED;
 constexpr bool TODO_GEOMETRY_CALIBRATED = false;
 constexpr bool TODO_RAMP_CALIBRATED = false;
 

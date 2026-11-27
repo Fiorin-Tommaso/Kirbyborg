@@ -14,17 +14,27 @@ uint32_t lastReport{}, lastControl{}, motorUntil{};
 uint8_t address = 1, channel = 0;
 bool scanning{};
 
+bool benchEnabled() {
+    if (RESCUE_BRINGUP == 1 || RESCUE_BRINGUP == 3 || RESCUE_BRINGUP == 6) {
+        return config::HW_MUX_SENSORS_CONFIRMED || config::HW_IMU_CONFIRMED;
+    }
+    if (RESCUE_BRINGUP == 2) return config::HW_MOTORS_CONFIRMED;
+    if (RESCUE_BRINGUP == 4) return config::HW_SERVO_CONFIRMED;
+    if (RESCUE_BRINGUP == 5) return config::HW_LED_CONFIRMED;
+    return false;
+}
+
 void setup() {
     Serial.begin(config::SERIAL_BAUD);
     Serial.println(F("BENCH ONLY: wheels raised; x stops actuators; D2 untouched"));
-    if (!config::HARDWARE_CONFIRMED) { Serial.println(F("TODO_HARDWARE: all bench outputs disabled")); return; }
+    if (!benchEnabled()) { Serial.println(F("TODO_HARDWARE: bench subsystem disabled")); return; }
     drivers::CalibrationStore::load(calibration);
     motor.begin(); button.begin(); dispenser.begin(); light.begin(); sensors.begin();
     scanning = RESCUE_BRINGUP == 1;
 }
 
 void loop() {
-    if (!config::HARDWARE_CONFIRMED) return;
+    if (!benchEnabled()) return;
     const uint32_t now = millis();
     if (Serial.available()) {
         const char command = Serial.read();
