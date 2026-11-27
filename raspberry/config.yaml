@@ -25,7 +25,10 @@ safety:
   kit_deploy_s: 0.9
   serial_latency_s: 0.3
   victim_max_distance_mm: 150
-  unknown_heading_policy: stop
+  unknown_heading_policy: auto
+  wall_threshold_mm: 200
+  restore_wait_samples: 15
+  restore_sample_interval_s: 0.04
   light_margin_ms: 200
   reverse_speed_mm_s: 0
 exploration:

@@ -7,17 +7,45 @@ class AmbiguousHeadingError(RuntimeError):
     pass
 
 
-def heading_candidates(world: WorldMap, checkpoint: Position, observed: list[int]) -> set[Heading]:
+def heading_candidates(
+    world: WorldMap,
+    checkpoint: Position,
+    observed: list[int],
+    allow_unknown: bool = True,
+) -> set[Heading]:
+    """Return candidate headings at `checkpoint` consistent with `observed` walls.
+
+    Rettifica 7: when `allow_unknown=True`, an UNKNOWN wall on the map can match
+    any observation, which may create false ambiguity on incomplete maps. If at
+    least one rotation matches with *strictly* confirmed walls (no UNKNOWN
+    wildcard needed), we prefer the rotation(s) with the most confirmed matches.
+    """
     if len(observed) != 4:
         raise ValueError("Four relative sides required (unknown sides = -1)")
     known = world.cell(checkpoint).walls
-    candidates = set()
+    strict_candidates: set[Heading] = set()
+    permissive_candidates: set[Heading] = set()
     for rotation in Heading:
-        compatible = all(observed[side] == Wall.UNKNOWN or known[(side + int(rotation)) % 4] == Wall.UNKNOWN or
-                         observed[side] == known[(side + int(rotation)) % 4] for side in range(4))
-        if compatible:
-            candidates.add(rotation)
-    return candidates
+        strict_ok = True
+        perm_ok = True
+        for side in range(4):
+            obs = observed[side]
+            k = known[(side + int(rotation)) % 4]
+            if obs == Wall.UNKNOWN:
+                continue
+            if k == Wall.UNKNOWN:
+                strict_ok = False
+            elif obs != k:
+                strict_ok = False
+                perm_ok = False
+                break
+        if strict_ok:
+            strict_candidates.add(rotation)
+        if perm_ok:
+            permissive_candidates.add(rotation)
+    if strict_candidates:
+        return strict_candidates
+    return permissive_candidates if allow_unknown else set()
 
 
 def safe_disambiguation(world: WorldMap, position: Position, candidates: set[Heading]) -> int | None:
@@ -40,3 +68,12 @@ def safe_disambiguation(world: WorldMap, position: Position, candidates: set[Hea
 
 def observed_walls(tof: list[int], threshold_mm: int) -> list[int]:
     return [Wall.UNKNOWN if distance <= 0 else Wall.WALL if distance < threshold_mm else Wall.OPEN for distance in tof]
+
+
+def median_tof(samples: list[list[int]]) -> list[int]:
+    """Compute per-channel median across multiple ToF readings, ignoring <= 0."""
+    result = []
+    for side in range(4):
+        valid = sorted(s[side] for s in samples if len(s) == 4 and s[side] > 0)
+        result.append(valid[len(valid) // 2] if valid else -1)
+    return result
