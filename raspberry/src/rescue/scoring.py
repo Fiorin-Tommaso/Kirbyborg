@@ -37,6 +37,11 @@ class Scoring:
         self.run.save()
         return True
 
+    def misidentify(self, reason: str = "") -> None:
+        """Record a misidentification penalty (-5 pts, rule 5.6.14)."""
+        self.run.ledger["misidentifications"] += 1
+        self.run.save()
+
     def deployed(self, identity: str, count: int) -> None:
         if identity not in self.run.ledger["victims"] or count <= 0:
             return
@@ -69,13 +74,23 @@ class Scoring:
         if changed:
             self.run.save()
 
-    def estimate(self) -> dict:
+    def estimate(self, sbv_counts_revisited_tiles: bool = True) -> dict:
         ledger = self.run.ledger
         victim_points = sum((10 if v["kind"] == "cognitive" else 5) * (3 if v["floating"] is True else 1) for v in ledger["victims"].values())
         kits = sum(kit_points(ledger["victims"][key]["health"], value) for key, value in ledger["kits"].items())
         svi = len(ledger["victims"])
         srd = sum(ledger["kits"].values())
-        sbv = sum(visits == 1 for visits in ledger["blue"].values())
+        # A2-2: SBV = number of *distinct* blue tiles visited successfully at least once.
+        # sbv_counts_revisited_tiles=True (default, most natural interpretation):
+        #   SBV = len(blue) — a tile counts once regardless of revisite.
+        # sbv_counts_revisited_tiles=False (strict variant for comparison):
+        #   SBV = count of tiles visited exactly once (old incorrect behaviour).
+        # NOTE: the correct interpretation is an open question (see OPEN_QUESTIONS.md);
+        # the default is the most natural reading of the regulation's wording.
+        if sbv_counts_revisited_tiles:
+            sbv = len(ledger["blue"])
+        else:
+            sbv = sum(visits == 1 for visits in ledger["blue"].values())
         ssn, srn = len(ledger["stairs"]), len(ledger["ramps"])
         base = victim_points + kits + sum(blue_points(v) for v in ledger["blue"].values()) + len(ledger["checkpoints"]) * 10 + len(ledger["bumps"]) * 5 + (ssn + srn) * 10
         reliability = max(0, svi * 10 + srd * 10 + sbv * 10 - self.run.lop_count * 15)

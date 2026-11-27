@@ -20,9 +20,14 @@ runtime:
   simulation_seconds_per_turn: 0.5
 safety:
   blue_wait_s: 5.2
-  victim_identification_s: 5.0
+  victim_identification_s: 5.2
+  victim_identification_margin_s: 0.2
+  kit_deploy_s: 0.9
+  serial_latency_s: 0.3
   victim_max_distance_mm: 150
   unknown_heading_policy: stop
+  light_margin_ms: 200
+  reverse_speed_mm_s: 0
 exploration:
   dangerous_zone_cost: 50.0
   blue_revisit_cost: 12.0

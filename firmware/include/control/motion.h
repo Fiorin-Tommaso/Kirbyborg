@@ -33,7 +33,10 @@ public:
     bool move(uint32_t now, const drivers::Measurements& m) {
         if (!prerequisites(m, now)) return false;
         state_ = MotionState::Moving; since_ = last_ = now; heading_ = m.yaw;
-        startFront_ = m.tof[0]; odometry_.reset(); pid_.reset(); error_ = Failure::None; lastStep_ = 0; ramping_ = false; rampHeight_ = 0;
+        startFront_ = m.tof[0]; odometry_.reset(); pid_.reset(); error_ = Failure::None;
+        lastStep_ = 0; ramping_ = false; rampHeight_ = 0; yawDriftSince_ = 0;
+        prevWallLeft_ = m.tof[3] > 0 && uint16_t(m.tof[3]) < config::TILE_MM;
+        prevWallRight_ = m.tof[1] > 0 && uint16_t(m.tof[1]) < config::TILE_MM;
         return true;
     }
     bool turn(int16_t degrees, uint32_t now, const drivers::Measurements& m) {
@@ -91,13 +94,42 @@ public:
             const float measured = startFront_ - m.tof[0];
             if (fabsf(measured - distance) < config::TILE_MM / 3) distance = 0.7f * measured + 0.3f * distance;
         }
+        // A3-5: auxiliary wall-end detection when entering an intersection (no encoders).
+        const bool wallLeft = m.tof[3] > 0 && now - m.tofAt[3] < config::SENSOR_STALE_MS && uint16_t(m.tof[3]) < config::TILE_MM;
+        const bool wallRight = m.tof[1] > 0 && now - m.tofAt[1] < config::SENSOR_STALE_MS && uint16_t(m.tof[1]) < config::TILE_MM;
+        if ((prevWallLeft_ && !wallLeft && m.tof[3] > int16_t(config::TILE_MM + 60)) ||
+            (prevWallRight_ && !wallRight && m.tof[1] > int16_t(config::TILE_MM + 60))) {
+            if (distance > config::TILE_MM * 0.45f && distance < config::TILE_MM * 0.85f) {
+                distance = 0.5f * distance + 0.5f * (config::TILE_MM * 0.65f);
+            }
+        }
+        prevWallLeft_ = wallLeft;
+        prevWallRight_ = wallRight;
+        // Rettifica 4 (M2FB absent on U3): indirect M2 stall detection via persistent yaw divergence.
+        const float yawError = normalizeAngle(heading_ - m.yaw);
+        if (fabsf(yawError) > 15.0f && !ramp) {
+            if (!yawDriftSince_) yawDriftSince_ = now;
+            if (now - yawDriftSince_ >= config::STALL_DURATION_MS) { event_(Event::Stall, 0); fail(Failure::Fault); return true; }
+        } else {
+            yawDriftSince_ = 0;
+        }
         if (distance >= config::TILE_MM && !ramp) {
             motor_.stop(); event_(Event::TileEntered, uint8_t(m.floor));
             if (m.floor == drivers::Floor::Blue) { state_ = MotionState::BlueWait; since_ = now; return false; }
             state_ = MotionState::Idle; return true;
         }
+        // A3-2: guarded yaw realignment toward nearest 90-deg multiple when both side walls are valid.
+        const bool sideFresh = (now - m.tofAt[1] < config::SENSOR_STALE_MS) && (now - m.tofAt[3] < config::SENSOR_STALE_MS);
+        const bool corridorValid = wallLeft && wallRight && sideFresh &&
+                                   abs((m.tof[1] + m.tof[3]) - int16_t(config::TILE_MM)) < 80;
+        if (corridorValid && !ramp && fabsf(m.pitch) < 2.0f && fabsf(m.accelerationZ) < c_.bumpAcceleration) {
+            const float nearest90 = roundf(heading_ / 90.0f) * 90.0f;
+            const float centerBias = float(m.tof[3] - m.tof[1]) * 0.05f;
+            const float targetHeading = normalizeAngle(nearest90 + limit(centerBias, -4.0f, 4.0f));
+            heading_ = normalizeAngle(heading_ + limit(normalizeAngle(targetHeading - heading_), -0.25f, 0.25f));
+        }
         float correction = pid_.update(normalizeAngle(heading_ - m.yaw), dt, c_.maxPwm / 2);
-        if (m.tof[1] > 0 && m.tof[3] > 0 && uint16_t(m.tof[1]) < config::TILE_MM && uint16_t(m.tof[3]) < config::TILE_MM) correction += c_.wallKp * (m.tof[3] - m.tof[1]);
+        if (wallLeft && wallRight) correction += c_.wallKp * (m.tof[3] - m.tof[1]);
         const int16_t pwm = ramp ? c_.rampPwm : c_.maxPwm;
         motor_.target(pwm - int16_t(correction), pwm + int16_t(correction));
         return false;
@@ -116,7 +148,7 @@ private:
     void fail(Failure reason) { motor_.stop(); state_ = MotionState::Failed; error_ = reason; }
     drivers::MotorDriver& motor_; config::Calibration& c_; Pid pid_; EventCallback event_;
     CalibratedTimedOdometry odometry_; MotionState state_{MotionState::Idle}; Failure error_{Failure::None};
-    uint32_t since_{}, last_{}, settled_{}, lastBump_{}, lastStep_{}; uint16_t retreatMs_{};
-    float heading_{}, rampHeight_{}; int16_t startFront_{-1}; bool ramping_{}; uint8_t rampSign_{};
+    uint32_t since_{}, last_{}, settled_{}, lastBump_{}, lastStep_{}, yawDriftSince_{}; uint16_t retreatMs_{};
+    float heading_{}, rampHeight_{}; int16_t startFront_{-1}; bool ramping_{}, prevWallLeft_{}, prevWallRight_{}; uint8_t rampSign_{};
 };
 }

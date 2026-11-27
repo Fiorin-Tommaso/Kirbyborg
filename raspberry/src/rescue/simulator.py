@@ -9,7 +9,7 @@ import time
 import zlib
 
 from .codec import Frame, FrameParser, decode_frame, encode_frame
-from .protocol_gen import MessageType
+from .protocol_gen import MessageType, PROTOCOL_VERSION
 from .world_map import Floor, Heading, Pose, Position, Victim, Wall, WorldMap
 
 
@@ -189,10 +189,10 @@ class VirtualMega:
         self._outbox = asyncio.Queue()
         self._delivery_task = asyncio.create_task(self._delivery_loop())
         self._tasks.append(self._delivery_task)
-        await self.send(MessageType.BOOT, struct.pack("<BHI", 8, 1, self.boot_counter))
+        await self.send(MessageType.BOOT, struct.pack("<BHI", 8, PROTOCOL_VERSION, self.boot_counter))
 
     async def run(self):
-        await self.send(MessageType.BOOT, struct.pack("<BHI", 1, 1, self.boot_counter))
+        await self.send(MessageType.BOOT, struct.pack("<BHI", 1, PROTOCOL_VERSION, self.boot_counter))
         self._delivery_task = asyncio.create_task(self._delivery_loop())
         self._tasks = [asyncio.create_task(self._telemetry_loop()), self._delivery_task]
         try:
@@ -383,6 +383,7 @@ class VirtualMega:
                 distances.append((110 if wall == Wall.WALL else 500) + self.rng.randint(-3, 3))
             payload = struct.pack("<4hhhhBH", *distances, 0, 0, 0, int(cell.floor), 0)
             payload += struct.pack("<BHBBBB", 3, 4096, int(self.pose.heading), int(self.started), int(not self._motion_task or self._motion_task.done()), 1)
+            payload += struct.pack("<4H", 100, 100, 100, 300)
             await self.send(MessageType.TELEMETRY, payload)
             if time.monotonic() - self._last_pi > 1 and self.started:
                 self.started = False

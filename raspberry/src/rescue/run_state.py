@@ -38,7 +38,8 @@ class RunState:
     def elapsed(self) -> float:
         if self.game_started_at is None:
             return self.elapsed_saved
-        return max(self.elapsed_saved, time.time() - self.game_started_at)
+        # Use monotonic clock so NTP jumps cannot shrink or extend the run.
+        return max(self.elapsed_saved, time.monotonic() - self.game_started_at)
 
     @property
     def remaining(self) -> float:
@@ -47,7 +48,8 @@ class RunState:
     def arm(self, game_started_at: float | None = None) -> None:
         if self.phase != RunPhase.IDLE:
             raise RuntimeError("New run may only arm from IDLE")
-        self.game_started_at = time.time() if game_started_at is None else game_started_at
+        # Always store a monotonic timestamp so elapsed is immune to NTP/RTC jumps.
+        self.game_started_at = time.monotonic() if game_started_at is None else game_started_at
         self.phase = RunPhase.ARMED
         self.save()
 
@@ -143,6 +145,9 @@ class RunState:
         result.checkpoint = Position.parse(data["checkpoint"])
         for name in ("checkpoint_revision", "lop_count", "game_started_at", "elapsed_saved", "last_boot_counter", "ledger", "active_intent"):
             setattr(result, name, data[name])
+        # Re-anchor monotonic start after process/Pi reboot using persisted elapsed_saved.
+        if result.game_started_at is not None:
+            result.game_started_at = time.monotonic() - result.elapsed_saved
         if result.active_intent is not None:
             result.active_intent = None
             result.phase = RunPhase.LOP_WAIT

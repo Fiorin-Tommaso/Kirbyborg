@@ -31,3 +31,5 @@ def validate_for_hardware(config: dict) -> None:
         raise ValueError("Unverified hardware configuration: " + ", ".join(missing))
     if not config["hardware"]["pi_power_separate"]:
         raise ValueError("Separate Raspberry Pi power is required")
+    if float(config["safety"].get("reverse_speed_mm_s", 0)) <= 0:
+        raise ValueError("Black-tile reverse_speed_mm_s must be calibrated (> 0) before run")

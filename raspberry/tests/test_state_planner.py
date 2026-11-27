@@ -50,7 +50,7 @@ def test_atomic_integrity_and_corruption(tmp_path):
 
 def test_lop_keeps_full_map_time_inventory_and_ledger(tmp_path):
     run = make_run(tmp_path)
-    run.arm(time.time() - 50)
+    run.arm(time.monotonic() - 50)
     run.button()
     assert run.boot(1)
     run.pose.heading = Heading.NORTH

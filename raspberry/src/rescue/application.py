@@ -8,7 +8,7 @@ from .exploration import Planner
 from .localization import heading_candidates, observed_walls
 from .logging import EventLog
 from .mission import Mission
-from .protocol_gen import MessageType
+from .protocol_gen import MessageType, PROTOCOL_VERSION
 from .run_state import RunPhase, RunState
 from .serial_link import LinkLostError, SerialLink
 from .world_map import Floor, Heading, Pose, Position, Victim, Wall
@@ -21,7 +21,7 @@ class Controller:
         self.planner = Planner(run.world, runtime["seconds_per_tile"], runtime["seconds_per_turn"],
                                config["exploration"]["blue_revisit_cost"], config["exploration"]["dangerous_zone_cost"],
                                runtime["return_path_margin"], runtime["return_safety_s"])
-        self.mission = Mission(run, link, config["vision"]["confidence_threshold"], config["dispenser"]["sides"], config["safety"]["victim_max_distance_mm"])
+        self.mission = Mission(run, link, config["vision"]["confidence_threshold"], config["dispenser"]["sides"], config["safety"]["victim_max_distance_mm"], config=config)
         self.cameras = cameras
         self.simulator = simulator
         self.telemetry = None
@@ -41,6 +41,7 @@ class Controller:
         self._observation_generation = 0
         self._button_pending = False
         self._disconnect_since = None
+        self._return_fail_count = 0
         link.on(None, self.events.put_nowait)
 
     async def run_loop(self):
@@ -102,8 +103,10 @@ class Controller:
                 if frame.message_type == MessageType.BOOT:
                     if len(frame.payload) != 7:
                         raise ValueError("Invalid BOOT payload")
-                    _, version, counter = struct.unpack("<BHI", frame.payload)
-                    if version != 1:
+                    # A3-7: parse resetCause so the Pi can distinguish anomalies.
+                    # Byte 0 = MCUSR flags: bit0=PORF, bit1=EXTRF, bit2=BORF, bit3=WDRF
+                    reset_cause, version, counter = struct.unpack("<BHI", frame.payload)
+                    if version != PROTOCOL_VERSION:
                         raise ValueError("Firmware protocol mismatch")
                     self._boot_epoch += 1
                     self.telemetry = None
@@ -111,14 +114,23 @@ class Controller:
                     self._restored = False
                     self.target = None
                     restarted = self.run.boot(counter)
-                    self.log.write("lop" if restarted else "boot", boot_counter=counter, durable=True)
+                    # Watchdog reset (WDRF=bit3) and brown-out (BORF=bit2) are anomalous.
+                    is_watchdog = bool(reset_cause & 0x08)
+                    is_brownout = bool(reset_cause & 0x04)
+                    event_name = (
+                        "wdrf_lop" if is_watchdog else "borf_lop" if is_brownout else "lop"
+                    ) if restarted else (
+                        "wdrf_boot" if is_watchdog else "borf_boot" if is_brownout else "boot"
+                    )
+                    self.log.write(event_name, boot_counter=counter, reset_cause=reset_cause, durable=True)
                     self._tasks.append(asyncio.create_task(self._restore(self._boot_epoch)))
-                elif frame.message_type == MessageType.TELEMETRY and len(frame.payload) == 24:
+                elif frame.message_type == MessageType.TELEMETRY and len(frame.payload) == 32:
                     self._telemetry_generation += 1
-                    values = struct.unpack("<4hhhhBHBHBBBB", frame.payload)
+                    values = struct.unpack("<4hhhhBHBHBBBB4H", frame.payload)
                     self.telemetry = {"tof": list(values[:4]), "yaw": values[4] / 100, "pitch": values[5] / 100, "roll": values[6] / 100,
                                       "floor": Floor(values[7]), "current": values[8] / 1000, "valid": values[9], "free_ram": values[10],
-                                      "started": bool(values[12]), "stopped": bool(values[13]), "hardware": bool(values[14]), "received": time.monotonic()}
+                                      "started": bool(values[12]), "stopped": bool(values[13]), "hardware": bool(values[14]),
+                                      "floor_rgbc": list(values[15:19]), "received": time.monotonic()}
                 elif frame.message_type == MessageType.BUTTON_PRESSED:
                     self._button_pending = True
                     if self._restored:
@@ -238,7 +250,13 @@ class Controller:
             detector = VictimDetector(self.config["vision"]["confidence_threshold"], self.config["vision"]["color_calibration"])
             detections = []
             for camera in self.cameras:
+                # A6-1: ensure the ToF on the camera's side is fresh and valid before blinking.
+                if time.monotonic() - self.telemetry["received"] > 0.3:
+                    continue
                 distance = self.telemetry["tof"][camera.side]
+                if distance <= 0:
+                    self.log.write("victim_distance_unreliable", side=camera.side, distance=distance)
+                    continue
                 for detection in await camera.detections(detector, distance):
                     side = str(int(self.run.pose.heading.turn(camera.side)))
                     dispenser_side = self.config["dispenser"]["camera_sides"][camera.side]
@@ -266,8 +284,19 @@ class Controller:
             self.returning = True
             route = self.planner.shortest_path(position, self.run.start.position, self.run.pose.heading, True)
             if route is None:
+                # A4-3: visited-only path is blocked; try any known path as fallback.
+                route = self.planner.shortest_path(position, self.run.start.position, self.run.pose.heading, False)
+            if route is None:
+                # A4-3: no path exists at all — log critical and terminate after N retries.
+                self._return_fail_count += 1
+                self.log.write("return_impossible", position=position.key(), attempt=self._return_fail_count, durable=True)
+                if self._return_fail_count >= 5:
+                    self.log.write("return_aborted", position=position.key(), durable=True)
+                    self.run.end()
+                    return
                 await asyncio.sleep(0.1)
                 return
+            self._return_fail_count = 0
             path = route[1]
         if not path:
             await self.mission.exit()

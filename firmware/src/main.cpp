@@ -134,12 +134,15 @@ void loop() {
         if (released) event(control::Event::KitReleased, 1);
     }
     if (now - lastTelemetry >= config::TELEMETRY_PERIOD_MS) {
-        lastTelemetry = now; uint8_t payload[24]{};
+        lastTelemetry = now; uint8_t payload[32]{};
         for (uint8_t i = 0; i < 4; ++i) link::write16(payload + i * 2, now - measurements.tofAt[i] > config::SENSOR_STALE_MS ? -1 : measurements.tof[i]);
         link::write16(payload + 8, int16_t(measurements.yaw * 100)); link::write16(payload + 10, int16_t(measurements.pitch * 100)); link::write16(payload + 12, int16_t(measurements.roll * 100));
         payload[14] = uint8_t(measurements.floor); link::write16(payload + 15, uint16_t(measurements.current * 1000));
         payload[17] = (measurements.imuValid ? 1 : 0) | (measurements.floorValid ? 2 : 0); link::write16(payload + 18, freeRam());
         payload[20] = mirror.heading(); payload[21] = started; payload[22] = motor.stopped(); payload[23] = config::HARDWARE_CONFIRMED;
+        const auto rawFloor = sensors.floorSample();
+        link::write16(payload + 24, rawFloor.red); link::write16(payload + 26, rawFloor.green);
+        link::write16(payload + 28, rawFloor.blue); link::write16(payload + 30, rawFloor.clear);
         serial.send(MessageType::MSG_TELEMETRY, payload, sizeof(payload));
     }
     wdt_reset();

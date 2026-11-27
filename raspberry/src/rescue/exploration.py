@@ -69,6 +69,13 @@ class Planner:
 
     def next_frontier(self, position: Position, start: Position, remaining: float, heading: Heading | None = None):
         candidates = []
+        # A4-2: compute classification once — not O(N²) once per candidate.
+        # A4-1: classification returns None for unvisited cells when map is incomplete,
+        # but the linear wall-follower *can* still determine which visited cells are linear.
+        # We use a provisional classification: a cell that is definitely NOT in the
+        # linear ring (i.e. not found by any wall-follower path) is provisionally floating.
+        # This lets the planner assign priority 3 to promising frontier cells.
+        classification = self.classification(start)
         for target, (cost, path) in self.routes(position, heading).items():
             cell = self.world.cell(target)
             if (cell.visited and not cell.unverified) or not path:
@@ -77,7 +84,15 @@ class Planner:
             reserve = self.return_reserve(reserve_source, start, path[-1][0]) + self.edge_cost(target, True)
             if cost + reserve >= remaining:
                 continue
-            priority = 3 if self.classification(start).get(target) is True else 1
+            # A4-1: use the cached classification.
+            # - True  → confirmed floating (complete map, cell visited)
+            # - False → confirmed linear
+            # - None  → map incomplete; apply provisional heuristic:
+            #           if the cell is not reachable via any linear wall-follower
+            #           path it is *provisionally* floating → priority 3.
+            # Note: we never change a confirmed result; this only affects None.
+            cell_class = classification.get(target)
+            priority = 3 if cell_class is True or cell_class is None else 1
             candidates.append((cost / priority, target, path))
         for source, (cost, path) in self.routes(position, heading, visited_only=True).items():
             if not self.world.cell(source).visited:

@@ -96,7 +96,11 @@ class VictimDetector:
         edge_y = (np.polyval(quadratic, -width * 0.4) + np.polyval(quadratic, width * 0.4)) / 2
         curvature = (center_y - edge_y) / radius
         health = "stable" if abs(curvature) < 0.05 else "unharmed" if curvature > 0 else "harmed"
-        confidence = 0.9
+        # A6-2: compute confidence from mouth bin coverage and curvature margin
+        # instead of returning a fixed 0.9 constant.
+        coverage = len(medians) / 12.0
+        margin = min(1.0, abs(abs(curvature) - 0.05) / 0.08) if health != "stable" else max(0.0, 1.0 - abs(curvature) / 0.05)
+        confidence = round(max(0.5, min(0.99, 0.55 + 0.25 * coverage + 0.19 * margin)), 4)
         return Detection("smiley", health, confidence, center, radius)
 
     def detect(self, image, tof_distance_mm: float | None = None) -> list[Detection]:
