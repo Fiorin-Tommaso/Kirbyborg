@@ -181,6 +181,14 @@ public:
         imuReady_ = imu_.begin(config::TODO_MPU6050_ADDRESS, &Wire);
         if (imuReady_) { imu_.setAccelerometerRange(MPU6050_RANGE_4_G); imu_.setGyroRange(MPU6050_RANGE_500_DEG); imu_.setFilterBandwidth(MPU6050_BAND_21_HZ); }
     }
+    bool beginImuProbe() {
+        Wire.begin(); Wire.setClock(config::I2C_CLOCK_HZ); Wire.setWireTimeout(config::I2C_TIMEOUT_US, true);
+        mux_.invalidate();
+        if (!mux_.select(config::IMU_BUS_CHANNEL)) return false;
+        imuReady_ = imu_.begin(config::TODO_MPU6050_ADDRESS, &Wire);
+        if (imuReady_) { imu_.setAccelerometerRange(MPU6050_RANGE_4_G); imu_.setGyroRange(MPU6050_RANGE_500_DEG); imu_.setFilterBandwidth(MPU6050_BAND_21_HZ); }
+        return imuReady_;
+    }
     void tick(uint32_t now, Measurements& m) {
         if (Wire.getWireTimeoutFlag()) { Wire.clearWireTimeoutFlag(); Wire.end(); Wire.begin(); Wire.setClock(config::I2C_CLOCK_HZ); Wire.setWireTimeout(config::I2C_TIMEOUT_US, true); mux_.invalidate(); }
         if (imuReady_ && mux_.select(config::IMU_BUS_CHANNEL)) {
