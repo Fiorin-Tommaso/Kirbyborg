@@ -69,13 +69,25 @@ def test_pin_generator_requires_verified_rows_and_never_assigns_d2():
     generator = importlib.util.module_from_spec(module_spec)
     module_spec.loader.exec_module(generator)
     source = (root / "docs" / "hardware" / "PINOUT.md").read_text(encoding="utf-8")
-    assert generator.generate(source) == (root / "firmware" / "include" / "pins.h").read_text(encoding="utf-8")
+    generated = generator.generate(source)
+    assert generated == (root / "firmware" / "include" / "pins.h").read_text(encoding="utf-8")
+    for expected in [
+        "PIN_M1_PWM = 12;",
+        "PIN_M1_DIR = 10;",
+        "PIN_M2_PWM = 9;",
+        "PIN_M2_DIR = 8;",
+    ]:
+        assert expected in generated
     assert "TODO_PIN_TEST = 44;" in generator.generate("| fixture | synthetic | `TODO_PIN_TEST = 44` | test only | certo |")
+    assert "PIN_TEST = 12;" in generator.generate("| fixture | synthetic | `PIN_TEST = 12` | test only | certo |")
     assert "TODO_PIN_TEST = UNASSIGNED_PIN;" in generator.generate("TODO_PIN_TEST")
     for invalid in [
         "| fixture | synthetic | `TODO_PIN_TEST = 44` | test only | TODO |",
-        "| fixture | synthetic | `TODO_PIN_TEST = 70` | test only | certo |",
+        "| fixture | synthetic | `PIN_TEST = 12` | test only | TODO |",
+        "| fixture | synthetic | `PIN_TEST = 70` | test only | certo |",
+        "| fixture | synthetic | `PIN_TEST` | unassigned verified | TODO |",
         "TODO_PIN_D2",
+        "PIN_D2",
     ]:
         with pytest.raises(ValueError):
             generator.generate(invalid)

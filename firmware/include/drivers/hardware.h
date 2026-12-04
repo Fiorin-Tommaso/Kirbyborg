@@ -77,10 +77,10 @@ class MotorDriver {
 public:
     explicit MotorDriver(config::Calibration& c): c_(c) {}
     bool begin() {
-        enabled_ = config::HARDWARE_CONFIRMED && valid(TODO_PIN_M1_PWM) && valid(TODO_PIN_M2_PWM) && valid(TODO_PIN_M1_DIR) && valid(TODO_PIN_M2_DIR);
+        enabled_ = config::HARDWARE_CONFIRMED && valid(PIN_M1_PWM) && valid(PIN_M2_PWM) && valid(PIN_M1_DIR) && valid(PIN_M2_DIR);
         if (enabled_) {
-            pinMode(TODO_PIN_M1_PWM, OUTPUT); pinMode(TODO_PIN_M2_PWM, OUTPUT);
-            pinMode(TODO_PIN_M1_DIR, OUTPUT); pinMode(TODO_PIN_M2_DIR, OUTPUT);
+            pinMode(PIN_M1_PWM, OUTPUT); pinMode(PIN_M2_PWM, OUTPUT);
+            pinMode(PIN_M1_DIR, OUTPUT); pinMode(PIN_M2_DIR, OUTPUT);
             if (valid(TODO_PIN_MOTOR_SF)) pinMode(TODO_PIN_MOTOR_SF, INPUT_PULLUP);
             stop();
         }
@@ -101,9 +101,9 @@ private:
     int16_t approach(int16_t value, int16_t target) const { return value + int16_t(control::limit(target - value, -c_.slewPwmPerTick, c_.slewPwmPerTick)); }
     void apply() {
         if (!enabled_) return;
-        digitalWrite(TODO_PIN_M1_DIR, left_ < 0 ? HIGH : LOW); digitalWrite(TODO_PIN_M2_DIR, right_ < 0 ? HIGH : LOW);
-        analogWrite(TODO_PIN_M1_PWM, int(control::limit(abs(left_), 0, c_.maxPwm)));
-        analogWrite(TODO_PIN_M2_PWM, int(control::limit(abs(right_), 0, c_.maxPwm)));
+        digitalWrite(PIN_M1_DIR, left_ < 0 ? HIGH : LOW); digitalWrite(PIN_M2_DIR, right_ < 0 ? HIGH : LOW);
+        analogWrite(PIN_M1_PWM, int(control::limit(abs(left_), 0, c_.maxPwm)));
+        analogWrite(PIN_M2_PWM, int(control::limit(abs(right_), 0, c_.maxPwm)));
     }
     config::Calibration& c_; int16_t targetLeft_{}, targetRight_{}, left_{}, right_{}; bool enabled_{};
 };
@@ -177,13 +177,13 @@ public:
             if (slot.kind == config::SensorKind::ToF) { available_[i] = tof_[i].begin(0x29, &Wire); if (available_[i]) { tof_[i].setTimingBudget(config::TOF_BUDGET_MS); available_[i] = tof_[i].startRanging(); } }
             else { available_[i] = floor_[i].begin(); if (available_[i]) floor_[i].enableColor(true); }
         }
-        mux_.select(config::TODO_IMU_BUS_CHANNEL);
+        mux_.select(config::IMU_BUS_CHANNEL);
         imuReady_ = imu_.begin(config::TODO_MPU6050_ADDRESS, &Wire);
         if (imuReady_) { imu_.setAccelerometerRange(MPU6050_RANGE_4_G); imu_.setGyroRange(MPU6050_RANGE_500_DEG); imu_.setFilterBandwidth(MPU6050_BAND_21_HZ); }
     }
     void tick(uint32_t now, Measurements& m) {
         if (Wire.getWireTimeoutFlag()) { Wire.clearWireTimeoutFlag(); Wire.end(); Wire.begin(); Wire.setClock(config::I2C_CLOCK_HZ); Wire.setWireTimeout(config::I2C_TIMEOUT_US, true); mux_.invalidate(); }
-        if (imuReady_ && mux_.select(config::TODO_IMU_BUS_CHANNEL)) {
+        if (imuReady_ && mux_.select(config::IMU_BUS_CHANNEL)) {
             sensors_event_t a, g, t;
             if (imu_.getEvent(&a, &g, &t)) {
                 const float dt = lastImu_ ? (now - lastImu_) * 0.001f : 0;
