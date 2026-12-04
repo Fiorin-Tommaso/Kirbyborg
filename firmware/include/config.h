@@ -40,6 +40,8 @@ constexpr bool TODO_ENCODER_PRESENT = false;
 constexpr bool TODO_SENSOR_MAP_CONFIRMED = false;
 constexpr bool TODO_GEOMETRY_CALIBRATED = false;
 constexpr bool TODO_RAMP_CALIBRATED = false;
+constexpr bool TODO_SOFTWARE_STALL_ENABLED = false;  // Opzione A: abilitare solo dopo validazione su banco senza M1FB/SF
+constexpr int8_t TODO_TURN_OUTPUT_SIGN = -1;         // -1: left=-output, right=+output (verificare con gyro Z e verso M1/M2)
 
 enum class SensorKind : uint8_t { Disabled, ToF, Floor };
 struct SensorSlot { SensorKind kind; int8_t channel; int8_t direction; };

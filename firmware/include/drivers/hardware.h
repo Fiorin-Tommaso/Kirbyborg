@@ -16,7 +16,7 @@
 namespace rescue::drivers {
 struct Measurements {
     int16_t tof[4]{-1, -1, -1, -1};
-    float yaw{}, pitch{}, roll{}, accelerationZ{}, current{};
+    float yaw{}, yawRate{}, pitch{}, roll{}, accelerationZ{}, current{};
     Floor floor{Floor::Unknown};
     uint32_t floorAt{}, imuAt{}, tofAt[4]{};
     bool imuValid{}, floorValid{}, fault{};
@@ -190,13 +190,18 @@ public:
         return imuReady_;
     }
     void tick(uint32_t now, Measurements& m) {
-        if (Wire.getWireTimeoutFlag()) { Wire.clearWireTimeoutFlag(); Wire.end(); Wire.begin(); Wire.setClock(config::I2C_CLOCK_HZ); Wire.setWireTimeout(config::I2C_TIMEOUT_US, true); mux_.invalidate(); }
+        if (Wire.getWireTimeoutFlag()) {
+            recoverI2cBus();
+        }
         if (imuReady_ && mux_.select(config::IMU_BUS_CHANNEL)) {
             sensors_event_t a, g, t;
             if (imu_.getEvent(&a, &g, &t)) {
+                i2cErrors_ = 0;
                 const float dt = lastImu_ ? (now - lastImu_) * 0.001f : 0;
+                const float gyroZDeg = g.gyro.z * RAD_TO_DEG - c_.gyroBias;
+                m.yawRate = gyroZDeg;
                 if (dt > 0 && dt < 0.2f) {
-                    m.yaw = control::normalizeAngle(m.yaw + (g.gyro.z * RAD_TO_DEG - c_.gyroBias) * dt);
+                    m.yaw = control::normalizeAngle(m.yaw + gyroZDeg * dt);
                     const float pitch = atan2f(-a.acceleration.x, sqrtf(a.acceleration.y * a.acceleration.y + a.acceleration.z * a.acceleration.z)) * RAD_TO_DEG;
                     const float roll = atan2f(a.acceleration.y, a.acceleration.z) * RAD_TO_DEG;
                     m.pitch = 0.98f * (m.pitch + g.gyro.y * RAD_TO_DEG * dt) + 0.02f * pitch;
@@ -204,8 +209,14 @@ public:
                 }
                 lastImu_ = now; m.imuAt = now; m.imuValid = true; m.accelerationZ = a.acceleration.z - 9.80665f;
                 if (calibrating_) { biasSum_ += g.gyro.z * RAD_TO_DEG; if (++biasSamples_ >= config::IMU_BIAS_SAMPLES) { c_.gyroBias = biasSum_ / biasSamples_; calibrating_ = false; } }
+            } else if (++i2cErrors_ >= 5 && uint32_t(now - lastRecovery_) >= 500) {
+                lastRecovery_ = now;
+                recoverI2cBus();
+                if (mux_.select(config::IMU_BUS_CHANNEL)) imuReady_ = imu_.begin(config::TODO_MPU6050_ADDRESS, &Wire);
             }
         }
+        const uint32_t pollStartUs = micros();
+        uint8_t polledReady = 0;
         for (uint8_t attempt = 0; attempt < config::MAX_SENSOR_COUNT; ++attempt) {
             const uint8_t i = next_++ % config::MAX_SENSOR_COUNT;
             const auto& slot = config::TODO_SENSOR_CHANNEL_MAP[i];
@@ -213,12 +224,34 @@ public:
             if (slot.kind == config::SensorKind::ToF && tof_[i].dataReady()) {
                 const int16_t value = tof_[i].distance(); tof_[i].clearInterrupt();
                 if (slot.direction >= 0 && slot.direction < 4 && value > 0) { m.tof[slot.direction] = value; m.tofAt[slot.direction] = now; }
+                ++polledReady;
             } else if (slot.kind == config::SensorKind::Floor && floor_[i].colorDataReady()) {
                 FloorSample sample; floor_[i].getColorData(&sample.red, &sample.green, &sample.blue, &sample.clear);
                 m.floor = hysteresis_.update(classifyFloor(sample, c_)); m.floorAt = now; m.floorValid = true; lastFloor_ = sample;
+                ++polledReady;
             }
-            break;
+            if (polledReady >= 2 || uint32_t(micros() - pollStartUs) >= 4000UL) break;
         }
+        if (m.imuValid && uint32_t(now - m.imuAt) > config::SENSOR_STALE_MS) m.imuValid = false;
+        if (m.floorValid && uint32_t(now - m.floorAt) > config::SENSOR_STALE_MS) { m.floorValid = false; m.floor = Floor::Unknown; }
+        for (uint8_t d = 0; d < 4; ++d) {
+            if (m.tof[d] > 0 && uint32_t(now - m.tofAt[d]) > config::SENSOR_STALE_MS) m.tof[d] = -1;
+        }
+    }
+    void recoverI2cBus() {
+        Wire.clearWireTimeoutFlag();
+        Wire.end();
+        pinMode(I2C_SDA_PIN, INPUT_PULLUP);
+        pinMode(I2C_SCL_PIN, OUTPUT);
+        digitalWrite(I2C_SCL_PIN, HIGH);
+        for (uint8_t clk = 0; clk < 9 && digitalRead(I2C_SDA_PIN) == LOW; ++clk) {
+            digitalWrite(I2C_SCL_PIN, LOW); delayMicroseconds(5);
+            digitalWrite(I2C_SCL_PIN, HIGH); delayMicroseconds(5);
+        }
+        Wire.begin();
+        Wire.setClock(config::I2C_CLOCK_HZ);
+        Wire.setWireTimeout(config::I2C_TIMEOUT_US, true);
+        mux_.invalidate();
     }
     void calibrateGyro() { calibrating_ = true; biasSamples_ = 0; biasSum_ = 0; }
     bool calibrating() const { return calibrating_; }
@@ -227,7 +260,7 @@ private:
     I2CMux& mux_; config::Calibration& c_; Adafruit_MPU6050 imu_;
     Adafruit_VL53L1X tof_[config::MAX_SENSOR_COUNT]; Adafruit_APDS9960 floor_[config::MAX_SENSOR_COUNT];
     bool available_[config::MAX_SENSOR_COUNT]{}, imuReady_{}, calibrating_{};
-    uint8_t next_{}; uint16_t biasSamples_{}; float biasSum_{}; uint32_t lastImu_{};
+    uint8_t next_{}, i2cErrors_{}; uint16_t biasSamples_{}; float biasSum_{}; uint32_t lastImu_{}, lastRecovery_{};
     FloorHysteresis hysteresis_; FloorSample lastFloor_{};
 };
 }
