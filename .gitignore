@@ -1,0 +1,14 @@
+# Ambienti e build locali
+.venv/
+.pio/
+firmware/.pio/
+__pycache__/
+*.py[cod]
+*$py.class
+.pytest_cache/
+*.egg-info/
+raspberry/src/*.egg-info/
+
+# Output temporanei di runtime/simulazione
+state/run-*
+*.log

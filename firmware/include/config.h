@@ -29,15 +29,19 @@ constexpr uint8_t SERVO_RELEASE_DEG = 90;
 constexpr uint8_t MAX_SENSOR_COUNT = 6;
 constexpr uint16_t MIRROR_CAPACITY = 512;
 constexpr uint16_t RESTORE_MAX_STREAM_BYTES = 60000;
-constexpr uint8_t TODO_TCA9548A_ADDRESS = 0x70;
-constexpr uint8_t TODO_MPU6050_ADDRESS = 0x68;
-constexpr int8_t TODO_IMU_BUS_CHANNEL = -1;
+constexpr uint8_t TODO_TCA9548A_ADDRESS = 0x70;  // dedotto: A0..A2 non connessi su schema (verificare con i2c_scan)
+constexpr uint8_t TODO_MPU6050_ADDRESS = 0x68;   // dedotto: AD0 non connesso su schema (verificare con i2c_scan)
+constexpr int8_t IMU_BUS_CHANNEL = 6;            // certo da schema: U2 SD6/SC6 -> U1 (MOD-MPU-6050)
+// PWM motori verificato su PIN_M1_PWM=12 (Timer1 OC1B) e PIN_M2_PWM=9 (Timer2 OC2B), ~490 Hz default (<=20 kHz MC33926).
+// Servo su Mega usa Timer5: nessun conflitto con PWM motori o millis() (Timer0).
 constexpr uint8_t TODO_KIT_CAPACITY = 0;
 constexpr bool TODO_DISPENSER_BOTH_SIDES = false;
 constexpr bool TODO_ENCODER_PRESENT = false;
 constexpr bool TODO_SENSOR_MAP_CONFIRMED = false;
 constexpr bool TODO_GEOMETRY_CALIBRATED = false;
 constexpr bool TODO_RAMP_CALIBRATED = false;
+constexpr bool TODO_SOFTWARE_STALL_ENABLED = false;  // Opzione A: abilitare solo dopo validazione su banco senza M1FB/SF
+constexpr int8_t TODO_TURN_OUTPUT_SIGN = -1;         // -1: left=-output, right=+output (verificare con gyro Z e verso M1/M2)
 
 enum class SensorKind : uint8_t { Disabled, ToF, Floor };
 struct SensorSlot { SensorKind kind; int8_t channel; int8_t direction; };

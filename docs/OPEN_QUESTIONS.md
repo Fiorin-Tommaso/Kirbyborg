@@ -2,68 +2,59 @@
 
 ## Stato della consegna software
 
-Firmware, applicazione Pi, simulatore e test sono implementati. Le risposte seguenti restano necessarie per trasformare i placeholder in configurazione reale: non sono stati abilitati movimenti sul robot basati su pin ipotetici. Consultare `TESTING.md` e `hardware/CALIBRATION.md` per prove disponibili e limiti fisici.
+Firmware, applicazione Pi, simulatore e test sono integrati con i collegamenti verificati in `docs/hardware/inputs/Schematic_kirby_2026-11-13.pdf` (`PIN_M1_PWM=12`, `PIN_M1_DIR=10`, `PIN_M2_PWM=9`, `PIN_M2_DIR=8`, I2C su `D20/D21`, `U2` TCA9548A canali `0..6` verso `CN1, CN3, CN2, CN5, CN6, CN4, U1 MPU-6050`).  
+`HARDWARE_CONFIRMED`, `TODO_SENSOR_MAP_CONFIRMED`, `TODO_GEOMETRY_CALIBRATED` e `TODO_RAMP_CALIBRATED` restano **`false`** finché la squadra non risponde alle domande hardware residue ed esegue i test su banco.
 
-## Blocco documentale immediato
+## Stato documentale (Q0)
 
-**Q0 — Puoi fornire `Schematic_Kirby_2026-11-13.pdf` e `Schematic_Kirby_2026-11-13__1_.pdf`?**  
-Sono gli unici allegati richiesti non disponibili. Servono per confrontare le revisioni, ricostruire la netlist, confermare indirizzo/reset del mux, posizione della MPU e tutti i pin del Mega.
+**Q0 — Stato di `Schematic_kirby_2026-11-13.pdf` e `Schematic_Kirby_2026-11-13__1_.pdf`:**  
+- **Parzialmente risolta:** `Schematic_kirby_2026-11-13.pdf` e la vista PCB top (`116.586 mm × 130.302 mm`) sono stati forniti e archiviati in `docs/hardware/inputs/`.  
+- **Ancora mancante:** la seconda revisione `Schematic_Kirby_2026-11-13__1_.pdf` non è stata fornita; resta da chiarire se esiste una revisione successiva con eventuali modifiche rispetto a `Schematic_kirby_2026-11-13.pdf`.
 
-## Domande hardware richieste
+---
 
-1. **Sensori I2C:** quanti VL53L1X e APDS9960 sono montati, dove sono orientati e a quali connettori/canali CN1–CN6 sono collegati? La MPU-6050 è sul bus principale o dietro il mux? Quali sono i livelli di `AD0` e i collegamenti di `RST`, `A0`–`A2` del mux?
-   - Placeholder: `TODO_SENSOR_CHANNEL_MAP`, `TODO_IMU_BUS_CHANNEL`, `TODO_TCA9548A_ADDRESS`, `TODO_MPU6050_ADDRESS`.
-   - Vincolo: un solo VL53L1X o APDS9960 per canale, salvo una diversa strategia hardware di cambio indirizzo verificata.
+## Domande hardware richieste alla squadra
 
-2. **Encoder:** ci sono encoder? Se sì, quanti canali per motore e su quali pin/interrupt del Mega?
-   - Placeholder: `TODO_ENCODER_PRESENT`, `TODO_PIN_ENCODER_LEFT_A/B`, `TODO_PIN_ENCODER_RIGHT_A/B`.
-   - Se assenti: stima della tile tramite ToF, eventi dei muri laterali e velocità calibrata; interfaccia di odometria predisposta per encoder futuri.
+### A. Bus I2C, sensori e moduli montati
 
-3. **Attuatori e comandi:** quali pin usano servo, Identification Light e pulsante di start? Come è cablato l'interruttore di taglio? A quale pin verrà collegato il filo volante `D2`?
-   - Placeholder: `TODO_PIN_SERVO`, `TODO_PIN_IDENTIFICATION_LIGHT`, `TODO_PIN_START_BUTTON`, `TODO_PIN_POWER_CUT_SENSE` se si vuole telemetria.
-   - `D2`: **nessun placeholder numerico e nessuna assegnazione firmware** fino a istruzione esplicita. Il datasheet MC33926 lo definisce attivo basso.
-   - Verificare inoltre se il driver espone `M2FB` e un secondo `SF`: `TODO_M2FB_PRESENT`, `TODO_MOTOR_SF_COUNT`.
+1. **Sensori sui connettori `CN1..CN6`:** sullo schema il mux `U2` (`TCA9548A`) collega:
+   - `ch0 -> CN1`, `ch1 -> CN3`, `ch2 -> CN2`, `ch3 -> CN5`, `ch4 -> CN6`, `ch5 -> CN4`, `ch6 -> U1 (MOD-MPU-6050)`, `ch7 -> libero`.
+   - **Da confermare:** quali moduli fisici (`VL53L1X` ToF, `APDS9960` pavimento, altro) sono collegati su ciascuno dei connettori `CN1..CN6` e verso quale lato del robot (`front`, `right`, `back`, `left`, `floor`) sono orientati? (`TODO_SENSOR_CHANNEL_MAP`, `TODO_SENSOR_MAP_CONFIRMED`).
+   - **Indirizzi dedotti:** con `A0..A2` di `U2` e `AD0` di `U1` non connessi su schema ci si attende `0x70` e `0x68`; confermare tramite `pio run -e i2c_scan`.
+2. **Pull-up `RN1`, `RN2` e tensione I2C `5V`:** sullo schema non è indicato il valore in Ohm di `RN1`/`RN2` e tutti i connettori `CN1..CN6` portano `+5V` sul pin 2. Tutti i breakout usati hanno regolatore 3.3 V e level-shifter integrati? Qual è il valore reale di `RN1`/`RN2`?
 
-4. **Visione e dispenser:** quali camere sono installate (modello, CSI/USB), dove e con quale orientamento? Il dispenser serve uno o entrambi i lati? Quanti kit contiene e con quale cinematica?
-   - Placeholder: `TODO_CAMERA_CONFIG`, `TODO_DISPENSER_SIDES`, `TODO_CAMERA_DISPENSER_SIDE_MAPPING`, `TODO_KIT_CAPACITY`, `TODO_SERVO_TIMING`.
-   - Il backend attuale del servo eroga soltanto sul lato 0; per entrambi i lati servono cinematica e cablaggio verificati.
-   - Assunzione di progetto, non dato hardware: una o due camere basse laterali collegate al Pi.
+### B. Driver motori `U3` (MC33926), polarità e rilevazione stallo
 
-5. **Collegamento Pi ↔ Mega:** è USB oppure UART sui pin? Se UART, è già presente un level shifter bidirezionale/adatto ai segnali usati?
-   - Placeholder: `TODO_SERIAL_TRANSPORT`.
-   - Default di sviluppo: USB, Mega `Serial`, Pi `/dev/ttyACM0`.
-   - Vincolo: il Mega è a 5 V e il Pi a 3,3 V; nessun collegamento UART diretto non verificato.
+3. **Tipo di scheda `U3` (Shield vs Carrier Pololu) e pin non connessi:** sullo schema il blocco si chiama `Dual MC33926 Motor Driver Shield`, ma il simbolo mostra solo `VIN`, `GND`, `M1PWM`, `M1DIR`, `M2PWM`, `M2DIR` (con `VDD`, `VOUT`, `D2`, `SF`, `M1FB` non connessi).
+   - Che scheda è montata fisicamente sulla PCB? `D2` e `VDD` sono ponticellati sulla scheda driver stessa?
+   - Quale canale (`M1 = D12/D10` vs `M2 = D9/D8`) pilota il motore sinistro e quale il destro, e con quale verso `LOW`/`HIGH` avanzano in avanti?
+4. **Rilevazione stallo / sovracorrente:** poiché `M1FB` e `SF` non sono cablati verso Arduino Mega:
+   - **Opzione A (software):** usare la stima di stallo software basata su sensori (ToF invariante + IMU + timeout)?
+   - **Opzione B (hardware):** aggiungere fili verso Mega per `M1FB`, eventuale `M2FB` e `SF`?
+   - Nota su **`D2`**: per vincolo di sicurezza `D2` non è assegnato né pilotato dal firmware senza istruzione esplicita della squadra.
 
-6. **Alimentazione:** il Pi è su una linea separata da quella interrotta dall'interruttore post-LoP? Quali sono tensioni, regolatori, capacità e masse comuni?
-   - Placeholder: `TODO_PI_POWER_SEPARATE`, `TODO_POWER_ARCHITECTURE`.
-   - Requisito del progetto: il taglio deve spegnere Mega e motori lasciando il Pi attivo. Se oggi non è così, serve una modifica elettrica prima di validare la procedura.
+### C. Dispositivi assenti sullo schema e alimentazione
 
-7. **Dimensioni massime del campo:** quali valori massimi di tile in larghezza/altezza e livelli devono essere supportati?
-   - Placeholder: `TODO_MAX_W`, `TODO_MAX_H`, `TODO_MAX_LEVELS`.
-   - Non viene scelta una dimensione arbitraria: determina SRAM del mirror, dimensione frame/chunk e limiti del simulatore.
+5. **Pin mancanti sullo schema:** a quali pin del Mega sono (o saranno) collegati:
+   - Servo dispenser (`TODO_PIN_SERVO` — consigliato `D44..D46` su Timer5, libero);
+   - Identification Light (`TODO_PIN_IDENTIFICATION_LIGHT`);
+   - Pulsante Start / LoP (`TODO_PIN_START_BUTTON`);
+   - Encoder motori (`TODO_ENCODER_PRESENT`, `TODO_PIN_ENCODER_*`) se presenti (ricordare il divieto assoluto su **`D2`**);
+   - Eventuale senso dell'interruttore di taglio (`TODO_PIN_POWER_CUT_SENSE`).
+6. **Alimentazione, backfeed USB e collegamento Pi ↔ Mega:**
+   - L'uscita `5V-S` (`+5V`) alimenta direttamente il pin `5V` di Arduino Mega (`U11`) ed è presente una piazzola `12V-S` scollegata dalla rete `12V`. Come è alimentato il Raspberry Pi rispetto a `U12` + `SW1` (il taglio `SW1` lascia il Pi acceso mentre spegne Mega e motori)? È prevista protezione contro backfeed `+5V ↔ USB`?
+   - Il collegamento Pi ↔ Mega è via USB (`/dev/ttyACM0`) o UART su pin (`3.3V ↔ 5V` level shifter)?
+7. **Dispenser, camere e visione:**
+   - Modello camere (`CSI`/`USB`), numero (1 o 2 lati) e posizione (`config.yaml`: `TODO_CAMERA_*`, `TODO_DISPENSER_SIDES`, `TODO_KIT_CAPACITY`, `TODO_SERVO_TIMING`).
+8. **Dimensioni campo e meccanica:**
+   - Larghezza/altezza/livelli massimi del campo (`TODO_MAX_W`, `TODO_MAX_H`, `TODO_MAX_LEVELS`);
+   - Configurazione ruote/cingoli, diametro ruote, carreggiata (`TODO_TRACK_WIDTH_MM`), ingombro (`TODO_ROBOT_FOOTPRINT_MM`, altezza ≤ 25 cm), posizione sensore pavimento rispetto al bordo frontale.
 
-8. **Meccanica:** due motori con trazione differenziale? Quattro ruote accoppiate, cingoli o altra configurazione? Diametro ruote, rapporto di riduzione, larghezza e lunghezza del robot, posizione del centro di rotazione?
-   - Placeholder: `TODO_DRIVE_GEOMETRY`, `TODO_WHEEL_DIAMETER_MM`, `TODO_TRACK_WIDTH_MM`, `TODO_ROBOT_FOOTPRINT_MM`.
-   - Verificare anche verso di rotazione dei motori, massa, altezza complessiva ≤25 cm e posizione dei sensori pavimento rispetto al bordo del robot.
+---
 
-## Assunzioni operative che non modificano il regolamento
+## Assunzioni operative invarianti
 
-- Il timer degli 8 minuti parte con il gioco/calibrazione e non viene azzerato dal primo movimento o da un LoP. La CLI `new_run` prepara la sessione; `arm` registra l'effettivo istante di inizio gioco, anche tramite `--game-start-utc`.
-- Dopo un `BOOT` inatteso del Mega durante `RUNNING`, il Pi tratta l'evento come LoP/reboot, mantiene i motori fermi e avvia il ripristino; non crea una nuova run.
-- Il Pi resta autorevole per mappa e punteggio. Il Mega riceve una copia per i soli riflessi di sicurezza e non prende decisioni strategiche.
-- Le celle esplorate dopo l'ultimo snapshot affidabile diventano `unverified`; muri e premi già confermati non vengono duplicati.
-- In caso di orientamento ambiguo dopo LoP il controller resta fermo. La ricerca di una direzione sicura in tutte le ipotesi è disponibile come logica di localizzazione, ma non è autorizzata come manovra automatica reale.
-- Il restore trasferisce il JSON completo; il mirror Mega mantiene una bitmap di sicurezza da 512 byte (2.048 celle), con staging atomico e CRC32. Il budget e i limiti sono in `ARCHITECTURE.md` e `TESTING.md`.
-- PID, velocità, soglie principali e geometria sono in `config.h`/EEPROM e `config.yaml`. Restano euristiche di filtro/assestamento da validare sul banco: non sono dati hardware certificati.
-
-## Informazioni da misurare prima dell'integrazione reale
-
-- Pin e valori dei pull-up I2C, indirizzi rilevati su ogni canale e comportamento del bus a 400 kHz.
-- Polarità e fault del driver motore, lettura `M1FB`/eventuale `M2FB`, verso PWM/DIR e corrente di stallo.
-- Sensibilità del riflesso nero rispetto alla posizione del sensore e alla massima velocità.
-- Tempo di frenata, deriva del giroscopio, accuratezza della svolta e distanza percorsa senza encoder.
-- Velocità reale di retreat (`reverseSpeedMmPerSecond`): zero disabilita la retromarcia automatica sul nero.
-- Dislivello che identifica una transizione di piano (`levelTransitionHeightMm`) e soglie pitch/accelerazione; `TODO_RAMP_CALIBRATED` resta falso finché non misurati.
-- Classificazione RGB/Clear sotto luce variabile e con flash.
-- Sequenza del servo, numero effettivo di kit, punto di caduta e visibilità all'arbitro.
-- Consumo e autonomia del Pi durante LoP e ripristino, incluso il tempo di avvio dei servizi.
+- Il timer di 480 s (8 minuti) parte con gioco/calibrazione e non viene resettato dai LoP (`arm` registra l'istante di inizio).
+- Un `BOOT` inatteso del Mega durante `RUNNING` viene trattato dal Pi come LoP/ripristino, mantenendo i motori fermi.
+- Il Pi è autorevole su mappa e punteggio; il Mega riceve solo il mirror compatto (512 byte, 2048 celle, CRC32) per i riflessi di sicurezza.
+- PID, velocità e soglie in `config.h`/`config.yaml` sono parametri iniziali da validare fisicamente su banco (`docs/hardware/MEASUREMENTS_TEMPLATE.md` e `docs/hardware/CALIBRATION.md`).

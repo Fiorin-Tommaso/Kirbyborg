@@ -7,8 +7,9 @@ namespace rescue::drivers {
 enum class Floor : uint8_t { Normal, Black, Silver, Blue, Red, Unknown };
 struct FloorSample { uint16_t red{}, green{}, blue{}, clear{}; };
 inline Floor classifyFloor(const FloorSample& sample, const config::Calibration& c) {
-    if (sample.clear < c.floorBlackClear) return Floor::Black;
+    // Controllare floorMinimumClear prima di floorBlackClear: letture troppo basse indicano sensore coperto/scollegato.
     if (sample.clear < c.floorMinimumClear) return Floor::Unknown;
+    if (sample.clear < c.floorBlackClear) return Floor::Black;
     const uint32_t r = sample.red, g = sample.green, b = sample.blue;
     if (b * 10 > r * 16 && b * 10 > g * 13) return Floor::Blue;
     if (r * 10 > b * 16 && r * 10 > g * 13) return Floor::Red;
