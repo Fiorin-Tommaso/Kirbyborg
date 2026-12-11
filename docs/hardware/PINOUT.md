@@ -13,7 +13,8 @@ Tutte le connessioni marcate `certo` sono state verificate visivamente sul rende
 |---|---|---|
 | `docs/inputs/RCJRescueMaze2027-draft.pdf` | Disponibile, 32 pagine, agg. 2026-09-08 | Regolamento |
 | `docs/inputs/Schematic_Kirby_2026-11-13.pdf` | **Disponibile, 1 pagina** (90.529 B) | Netlist verificata visivamente |
-| `docs/inputs/Schematic_Kirby_2026-11-13__1_.pdf` | **Mancante** | Confronto revisioni non eseguibile |
+| `docs/inputs/PCB_PCB_Kirby_2026-11-13_1.pdf` | **Disponibile, 1 pagina** | Layout PCB (ingombro 130,302 × 116,586 mm) |
+| `docs/inputs/Schematic_Kirby_2026-11-13__1_.pdf` | **Mancante** | Confronto revisioni schematiche non eseguibile |
 | [NXP MC33926 datasheet](https://www.nxp.com/docs/en/data-sheet/MC33926.pdf) | Verificato | Polarità `D1`/`D2` (attivo basso) e assenza `M2FB` su carrier a 17 pin |
 
 Impronta SHA-256 del regolamento analizzato: `064cdfb33c52b6dbae14b4855583cc3dcb25d0a502b3d9fd6bcc02beaf7a6972`.

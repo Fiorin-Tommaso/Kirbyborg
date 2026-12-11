@@ -2,7 +2,7 @@
 
 Progetto Arduino Mega 2560 + Raspberry Pi per Rescue Maze: firmware cooperativo, protocollo COBS/CRC, mappa multilivello, esplorazione, persistenza LoP, scoring, visione OpenCV e simulazione sullo stesso collegamento binario.
 
-**Non caricare sul robot prima della verifica elettrica.** I due schemi Kirby richiesti non sono disponibili. I pin ignoti sono `-1`, i sensori non assegnati sono disabilitati e `HARDWARE_CONFIRMED=false`. **D2 non è assegnato, letto o scritto.** Le soglie e la geometria di sviluppo non sono dati misurati sul robot.
+**Non caricare sul robot prima della verifica elettrica.** Lo schema `Schematic_Kirby_2026-11-13.pdf` conferma i pin motori (`M1PWM=12`, `M1DIR=10`, `M2PWM=9`, `M2DIR=8`), l'assenza di `M2FB` su U3 e l'IMU su canale mux 6 (`TODO_IMU_BUS_CHANNEL=6`). I restanti pin esterni alla PCB restano `-1` (`UNASSIGNED_PIN`), **D2 non è assegnato, letto o scritto**, e i flag modulari in `config.h` tengono disabilitati i sottosistemi non ancora confermati. Le soglie e la geometria di sviluppo non sono dati misurati sul robot.
 
 ## Struttura
 
@@ -66,7 +66,7 @@ Il servizio di esempio è in `raspberry/systemd/rescue.service`; adattare accoun
 
 La build Mega e le suite Python/native sono state eseguite. Consultare `docs/TESTING.md` per risultati e prove ancora da fare. **Non è dichiarato un robot pronto gara né un test hardware-in-the-loop completato.** Restano necessarie verifiche degli schemi, calibrazione, prove fisiche, affidabilità elettrica/meccanica e validazione delle camere su stampe reali.
 
-Il ri-orientamento automatico usa i muri osservati; se più heading restano compatibili, la configurazione conservativa lascia il robot fermo. Le primitive di disambiguazione sicura sono disponibili nella localizzazione, ma non autorizzano manovre automatiche nel controller reale attuale. I segnali rampa/scale/dosso sono euristiche da calibrare; il modello discreto non dimostra superamento fisico degli ostacoli né classificazione conforme di ogni geometria del regolamento.
+Il ri-orientamento post-LoP usa la mediana ToF su `wall_threshold_mm` configurabile (preferendo match senza muri `UNKNOWN`). In checkpoint simmetrici, dopo `BUTTON_PRESSED` (mai prima), `Controller._disambiguate()` esegue automaticamente un passo sicuro verso una tile visitata aperta in tutte le ipotesi con ritorno al checkpoint; se l'ambiguità permane si ferma in sicurezza. I segnali rampa/scale/dosso restano euristiche da calibrare sul robot fisico.
 
 Il mirror Mega conserva 2 bit per cella, non il JSON completo in SRAM; tutto il JSON è trasferito e verificato da CRC32. Limiti: 2.048 celle e 60.000 byte per restore. Al superamento si resta fermi: non vengono troncate silenziosamente mappa o premi. Vedere `docs/ARCHITECTURE.md` e `docs/LOP_RESTORE.md`.
 
@@ -78,6 +78,9 @@ Il mirror Mega conserva 2 bit per cella, non il JSON completo in SRAM; tutto il 
 - [Test e risultati](docs/TESTING.md)
 - [Calibrazione e banco](docs/hardware/CALIBRATION.md)
 - [Checklist pre-gara](docs/PRE_GARA_CHECKLIST.md)
+- [Verifica regole PDF](docs/RULES_CHECK.md)
+- [Report finale e matrice prontezza](docs/FINAL_REPORT.md)
+- [Audit report + Errata](docs/AUDIT_REPORT.md)
 - [Regole](docs/RULES_SUMMARY.md)
 - [Pinout e D2](docs/hardware/PINOUT.md)
 - [Domande hardware](docs/OPEN_QUESTIONS.md)

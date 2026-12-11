@@ -25,12 +25,17 @@ function Run-Step {
     Write-Host "OK: $Label" -ForegroundColor Green
 }
 
+$PioExe = (Get-Command pio -ErrorAction SilentlyContinue | Select-Object -ExpandProperty Source -First 1)
+if (-not $PioExe) {
+    $PioExe = Join-Path $Env:APPDATA "Python\Python39\Scripts\pio.exe"
+}
+
 Run-Step "generate_protocol.py" py @("-3", "$Root\shared\generate_protocol.py")
 Run-Step "generate_pins.py"     py @("-3", "$Root\shared\generate_pins.py")
 Run-Step "pytest"               py @("-3", "-m", "pytest", "tests", "-v", "--tb=short") "$Root\raspberry"
-Run-Step "pio test native"      "C:\Users\$Env:USERNAME\AppData\Roaming\Python\Python39\Scripts\pio.exe" @("test", "-d", "$Root\firmware", "-e", "native")
-Run-Step "pio build mega"       "C:\Users\$Env:USERNAME\AppData\Roaming\Python\Python39\Scripts\pio.exe" @("run",  "-d", "$Root\firmware", "-e", "megaatmega2560")
-Run-Step "pio build bringup envs" "C:\Users\$Env:USERNAME\AppData\Roaming\Python\Python39\Scripts\pio.exe" @("run",  "-d", "$Root\firmware", "-e", "i2c_scan", "-e", "motor_test", "-e", "sensor_test", "-e", "servo_test", "-e", "led_test", "-e", "calibration")
+Run-Step "pio test native"      $PioExe @("test", "-d", "$Root\firmware", "-e", "native")
+Run-Step "pio build mega"       $PioExe @("run",  "-d", "$Root\firmware", "-e", "megaatmega2560")
+Run-Step "pio build bringup envs" $PioExe @("run",  "-d", "$Root\firmware", "-e", "i2c_scan", "-e", "motor_test", "-e", "sensor_test", "-e", "servo_test", "-e", "led_test", "-e", "calibration")
 
 Write-Host ""
 Write-Host "=== All checks passed ===" -ForegroundColor Green

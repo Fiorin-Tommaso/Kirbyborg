@@ -40,7 +40,7 @@
 
 ---
 
-### A1-2 — BLOCCANTE — `M2FB` non letto, solo `M1FB`
+### A1-2 — ALTO (rettificato) — `M2FB` assente sullo schema `U3`, stallo M2 solo indiretto
 
 **Dove:** `firmware/include/drivers/hardware.h:93`
 
@@ -103,7 +103,7 @@ Con `MAX_SENSOR_COUNT = 6` e hardware disabilitato la build attuale misura 4.178
 
 ## A2 — Regolamento vs implementazione
 
-### A2-1 — BLOCCANTE — `misidentifications` non e mai incrementato
+### A2-1 — ALTO (rettificato) — `misidentifications` non incrementato e guardie da esplicitare
 
 **Dove:** `run_state.py:35` (ledger), `scoring.py:84` (usato nel totale), nessun chiamante
 
@@ -129,7 +129,7 @@ sbv = sum(visits == 1 for visits in ledger["blue"].values())
 
 Il codice conta solo le blue visitate **esattamente una volta**. Se la stessa tile blu viene rivisitata (es. durante il rientro), smette di contare come SBV nel reliability bonus e nell'exit bonus.
 
-**PDF §5.6, p.25:** "SBV = number of successfully visited blue tiles" — una tile blu visitata con successo conta ai fini SBV indipendentemente da rivisite successive.
+**PDF §5.6.6–7, 12, pp. 25–26:** il PDF non contiene la definizione esplicita "SBV = number of successfully visited blue tiles"; definisce il punteggio blu (30 pt prima visita, −10 per rivisita, min 0) e usa `SBV × 10` nei bonus. L'interpretazione più naturale (`len(ledger["blue"])`, tile blu distinte visitate almeno una volta) è resa configurabile tramite `sbv_counts_revisited_tiles=True` e segnalata in `OPEN_QUESTIONS.md`.
 
 **Correzione:** `sbv = len(ledger["blue"])` — il numero di chiavi (tile distinte visitate almeno una volta).
 
@@ -147,7 +147,7 @@ constexpr uint16_t LIGHT_DURATION_MS = 5000;
 if (mode_ && elapsed >= config::LIGHT_DURATION_MS) { off(); return true; }
 ```
 
-Il regolamento (PDF §3.7, p.19) richiede **5 secondi completi** di lampeggio. Con `LIGHT_DURATION_MS = 5000`, il LED si spegne non appena `elapsed >= 5000 ms`. Il `tick()` viene chiamato ogni `CONTROL_PERIOD_MS = 10 ms`: con jitter di 1-2 ms, solo 4990 ms possono essere effettivamente visibili all'arbitro.
+Il regolamento (PDF **§5.6.1, p. 24**) richiede **5 secondi completi** di lampeggio (`500 ms ON / 500 ms OFF`). Con `LIGHT_DURATION_MS = 5000`, il LED si spegne non appena `elapsed >= 5000 ms`. Il `tick()` viene chiamato ogni `CONTROL_PERIOD_MS = 10 ms`: con jitter di 1-2 ms, solo 4990 ms possono essere effettivamente visibili all'arbitro.
 
 **Correzione proposta:** `LIGHT_DURATION_MS = 5200` (da rendere configurabile con una costante `LIGHT_MARGIN_MS`).
 
@@ -161,7 +161,7 @@ Il regolamento (PDF §3.7, p.19) richiede **5 secondi completi** di lampeggio. C
 await self.action(MessageType.LED, bytes([1]), 8)   # mode=1 = on fisso
 ```
 
-La modalita 1 accende il LED fisso per `LIGHT_DURATION_MS = 5000 ms`. Il PDF §8 richiede "light on for at least 5 seconds". Stesso problema di A2-3.
+La modalita 1 accende il LED fisso per `LIGHT_DURATION_MS = 5000 ms`. Il PDF **§5.6.12, p. 26** richiede "turn on the Identification Light for at least 5 seconds". Stesso problema di A2-3.
 
 ---
 
@@ -242,9 +242,9 @@ if (c_.reverseSpeedMmPerSecond <= 0 || ...) {
 
 Con il default a 0 il robot **non arretra mai**: quando rileva il nero si ferma immediatamente con `Failure::Black`. Il Pi ricevera l'evento `BlackAvoided` e marchera la tile come nera, ma il robot non sara tornato al centro della tile precedente.
 
-**Analisi geometrica (senza dati reali):** A `speedMmPerSecond = 70 mm/s` con loop sensori ogni 20 ms, il robot percorre 1.4 mm per lettura. Con APDS9960 a integrazione ~10 ms, la latenza totale e ~30 ms = 2.1 mm di extra-penetrazione. Con `reverseSpeed = 0`, la pose finale e: fermo con parte anteriore sul/vicino al bordo nero.
+**Analisi parametrica:** i valori `70 mm/s`, `30 ms` e `2,1 mm` riportati in Fase A erano ipotesi non misurate. L'analisi corretta è parametrica (`CALIBRATION.md`): $d_{\text{ingresso}} = d_{\text{bordo}\to\text{sensore}} + v \cdot (t_{\text{loop}} + t_{\text{integrazione}} + t_{\text{latenza}}) + d_{\text{frenata}} < L_{\text{robot}} / 2$.
 
-**Rischio in gara:** il robot supera la soglia "piu di meta del robot nel nero" -> LoP automatico (PDF §5.5).
+**Rischio in gara:** il robot supera la soglia "piu di meta del robot dentro la tile nera" -> LoP automatico (PDF **§5.4.4, §5.5.1.b, pp. 23–24**). Inoltre `reverseSpeedMmPerSecond = 0` deve bloccare la partenza nel controllo pre-run (`validate_for_hardware()`).
 
 **Correzione:** Calibrare `reverseSpeedMmPerSecond` con misure reali e abilitare il retreat. Verificare che `m.tof[2]` (retro) sia disponibile prima di usarlo in `motion.h:66`.
 
@@ -431,7 +431,7 @@ Su Windows, `os.replace()` e atomico solo se sorgente e destinazione sono sullo 
 constexpr uint16_t MIRROR_CAPACITY = 512;  // 512 byte x 4 bit/cella = 2048 celle
 ```
 
-Il limite di 2.048 celle e determinato dalla SRAM del Mega. Con dimensioni reali del campo (da specificare in sez.2), verificare che non venga superato. Il massimo teorico RCJ sarebbe circa 12x10x3 = 360 celle -> OK con margine.
+Il limite di 2.048 celle e determinato dalla SRAM del Mega (`512 B * 4 celle/B`). Con dimensioni reali del campo (da specificare in sez. 2), verificare che non venga superato. Il regolamento PDF **non** fissa un limite massimo "12×10×3": il default prudente `16×16×3 = 768` celle resta entro la capacità di 2.048 celle.
 
 ---
 
@@ -559,7 +559,7 @@ Nessun commento di modulo, nessuna spiegazione del "perche" in nessuna delle cla
 
 **Dove:** `Credits.md`
 
-Il file cita `prompt_antigravity_robot_maze_v2.md` non presente nel repo. Il regolamento (PDF §4.4, p.21) richiede che la squadra dichiari ogni assistenza esterna. Il file deve essere aggiornato con un'attribuzione onesta e completa (includendo questo audit).
+Il file cita `prompt_antigravity_robot_maze_v2.md` non presente nel repo. Il regolamento (PDF **§1.4.3–1.4.4, p. 10; §4.4.7, p. 22**) richiede di dichiarare lavoro/codice esterno e consegnare i sorgenti. Il file deve essere aggiornato con un'attribuzione onesta e completa (includendo Qoder e Antigravity).
 
 ---
 
@@ -793,7 +793,7 @@ Non esiste uno script che esegua in sequenza: `generate_protocol.py`, `generate_
 4. **WCET loop 10 ms:** misurare il caso peggiore con oscilloscopio su un GPIO di debug; verificare watchdog 1 s non scatta.
 5. **Calibrazioni geometria:** misurare velocita reale, distanza di una tile, tempo di percorrenza, angolo di frenata nera.
 6. **Una tile:** avanzamento di 28 cm con robot in aria poi su pavimento, verifica encoder/odometria.
-7. **Riflesso nero:** verificare che il robot si fermi entro i 15 cm di ingresso nel nero; misurare margine.
+7. **Riflesso nero:** verificare che il sensore veda il nero e il robot si fermi **prima che più di metà robot entri nella tile nera** (§5.4.4, §5.5.1.b, pp. 23–24); misurare margine.
 8. **Rampe/scale:** testare rilevamento pitch, cambio livello, evento ramp/stair.
 9. **LoP completo:** power-cycle Mega con Pi acceso, 4 orientamenti al checkpoint, verifica restore completo, pulsante sblocca.
 10. **Checkpoint simmetrico:** corridoio simmetrico, verifica procedura di disambiguazione.
@@ -802,4 +802,17 @@ Non esiste uno script che esegua in sequenza: `generate_protocol.py`, `generate_
 
 ---
 
-*Fine Fase A — in attesa del tuo OK per procedere con F0.*
+## Errata
+
+Rettifiche applicate nella Fase B dopo verifica diretta su `docs/inputs/RCJRescueMaze2027-draft.pdf` e `docs/inputs/Schematic_Kirby_2026-11-13.pdf`:
+
+1. **Citazioni PDF corrette:** `A2-3` usa `§5.6.1, p. 24` (era erron. `§3.7, p. 19`); `A2-4` usa `§5.6.12, p. 26` (era erron. `§8`); `A2-9` usa `§3.8.6, p. 20` (era p. 19); `A7-2` usa `§1.4.3–1.4.4, p. 10` e `§4.4.7, p. 22` (era `§4.4, p. 21`). Verifica completa riga per riga in `docs/RULES_CHECK.md`.
+2. **`A2-2` (`SBV`):** il PDF non contiene la citazione letterale attribuita in Fase A; `len(ledger["blue"])` è l'interpretazione naturale ma resta una domanda aperta per l'arbitro (`sbv_counts_revisited_tiles` configurabile).
+3. **`A2-1` (`misidentifications`):** declassato da BLOCCANTE ad ALTO (il difetto era nella stima punteggio; implementate sia guardie preventive che contabilità `Scoring.misidentify()`).
+4. **`A1-2` (`M2FB`):** declassato da BLOCCANTE ad ALTO dopo lettura di `Schematic_Kirby_2026-11-13.pdf` (il carrier U3 non espone `M2FB`; aggiunta rilevazione indiretta tramite deriva yaw in `MotionController`).
+5. **`A3-1` (riflesso nero):** rimossi i valori ipotetici `70 mm/s`, `30 ms`, `2,1 mm` e corretto il criterio fisico della prova 7 da "entro 15 cm" a "prima di più di metà robot dentro la tile nera". Aggiunto blocco pre-run su `reverse_speed_mm_s == 0`.
+6. **`A4-7` (limite 2.048 celle):** rimossa l'affermazione non supportata "massimo teorico 12×10×3" (assente nel PDF); adottato default prudente `16×16×3 = 768` celle.
+7. **`A5-1` (heading ambiguo):** aggiunte le due debolezze in `heading_candidates()` e `_restore()` (wildcards su muri `UNKNOWN` e soglia/attesa fisse a 200 mm / ~1 s) e integrata la disambiguazione post-pulsante in `Controller._disambiguate()`.
+8. **`A1-3`, `A3-3`, `A3-4`:** evidenziato che PWM, WCET e SRAM abilitati restano stime non misurabili senza hardware/toolchain AVR locale.
+9. **Baseline test Fase A:** `TESTING.md` riportava risultati pre-esistenti non rieseguiti in Fase A; tutti i test Python eseguiti e verificati da zero nella Fase B (vedi `docs/TESTING.md`).
+
