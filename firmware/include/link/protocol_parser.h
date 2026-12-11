@@ -54,7 +54,8 @@ private:
         }
         const uint16_t expected = static_cast<uint16_t>(packet_[size - 2]) |
                                   (static_cast<uint16_t>(packet_[size - 1]) << 8U);
-        if (crc16Ccitt(packet_, size - 2) != expected || packet_[0] != protocol::VERSION || !protocol::validMessageType(packet_[1]) || packet_[2] > 1) {
+        if (crc16Ccitt(packet_, size - 2) != expected || packet_[0] != protocol::VERSION ||
+            !protocol::validMessageType(packet_[1]) || packet_[2] > 1) {
             ++errors_;
             return false;
         }
