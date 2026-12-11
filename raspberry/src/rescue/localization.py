@@ -57,8 +57,10 @@ def safe_disambiguation(world: WorldMap, position: Position, candidates: set[Hea
             direction = hypothesis.turn(relative)
             target = world.destination(position, direction)
             if (world.cell(position).walls[int(direction)] != Wall.OPEN or not world.contains(target) or
+                    target.z != position.z or
                     not world.cell(target).visited or world.cell(target).floor.name in ("BLACK", "BLUE") or
-                    world.cell(target).obstacle or world.cell(target).unverified):
+                    world.cell(target).obstacle or world.cell(target).unverified or
+                    world.cell(target).ramp or world.cell(target).stairs):
                 safe = False
                 break
         if safe:

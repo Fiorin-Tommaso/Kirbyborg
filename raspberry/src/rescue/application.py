@@ -5,7 +5,7 @@ import struct
 import time
 
 from .exploration import Planner
-from .localization import heading_candidates, observed_walls
+from .localization import heading_candidates, median_tof, observed_walls, safe_disambiguation
 from .logging import EventLog
 from .mission import Mission
 from .protocol_gen import MessageType, PROTOCOL_VERSION
@@ -42,6 +42,7 @@ class Controller:
         self._button_pending = False
         self._disconnect_since = None
         self._return_fail_count = 0
+        self._disambiguate_candidates: set[Heading] = set()
         link.on(None, self.events.put_nowait)
 
     async def run_loop(self):
@@ -60,13 +61,22 @@ class Controller:
                     break
                 self.run.link_lost = not self.link.connected
                 if self.run.link_lost:
-                    if self._disconnect_since is None:
-                        self._disconnect_since = time.monotonic()
+                    self._disconnect_since = self._disconnect_since or time.monotonic()
                     if time.monotonic() - self._disconnect_since >= self.config["serial"]["reconnect_delay_s"]:
                         self.run.interrupt()
                         raise LinkLostError("Reconnect required; physical recovery remains mandatory")
                 else:
                     self._disconnect_since = None
+                if (
+                    not self.run.link_lost
+                    and self._restored
+                    and self.run.phase == RunPhase.RESTORING
+                    and self.run.pose.heading is None
+                    and self._button_pending
+                    and self._disambiguate_candidates
+                ):
+                    await asyncio.wait_for(self._disambiguate(), self.run.remaining)
+                    continue
                 if self.run.link_lost or self.run.phase != RunPhase.RUNNING or not self._restored or self.run.pose.heading is None:
                     await asyncio.sleep(0.02)
                     continue
@@ -112,6 +122,7 @@ class Controller:
                     self.telemetry = None
                     self._button_pending = False
                     self._restored = False
+                    self._disambiguate_candidates.clear()
                     self.target = None
                     restarted = self.run.boot(counter)
                     # Watchdog reset (WDRF=bit3) and brown-out (BORF=bit2) are anomalous.
@@ -133,7 +144,7 @@ class Controller:
                                       "floor_rgbc": list(values[15:19]), "received": time.monotonic()}
                 elif frame.message_type == MessageType.BUTTON_PRESSED:
                     self._button_pending = True
-                    if self._restored:
+                    if self._restored and self.run.pose.heading is not None:
                         self.run.button()
                         self._button_pending = False
                         self.log.write("button", phase=self.run.phase.value, durable=True)
@@ -146,6 +157,22 @@ class Controller:
             finally:
                 self.events.task_done()
 
+    async def _collect_median_tof(self, max_samples: int, interval_s: float) -> list[int] | None:
+        """Collect fresh ToF frames and return per-channel median."""
+        samples: list[list[int]] = []
+        last_gen = -1
+        for _ in range(max_samples * 3):
+            if self.telemetry and time.monotonic() - self.telemetry["received"] < 0.3:
+                if self._telemetry_generation != last_gen:
+                    last_gen = self._telemetry_generation
+                    samples.append(list(self.telemetry["tof"]))
+                    if len(samples) >= max_samples:
+                        break
+            await asyncio.sleep(interval_s)
+        if not samples:
+            return None
+        return median_tof(samples)
+
     async def _restore(self, epoch: int):
         async with self.restore_lock:
             try:
@@ -155,16 +182,47 @@ class Controller:
                 if epoch != self._boot_epoch:
                     return
                 self.run.restore_ready()
+                safety = self.config.get("safety", {})
+                wall_threshold = int(safety.get("wall_threshold_mm", 200))
+                wait_samples = int(safety.get("restore_wait_samples", 15))
+                sample_interval = float(safety.get("restore_sample_interval_s", 0.04))
+                policy = safety.get("unknown_heading_policy", "auto")
                 if self.run.pose.heading is None:
-                    for _ in range(50):
+                    samples: list[list[int]] = []
+                    candidates: set[Heading] = set()
+                    last_gen = -1
+                    for _ in range(wait_samples * 3):
                         if self.telemetry and time.monotonic() - self.telemetry["received"] < 0.3:
-                            candidates = heading_candidates(self.run.world, self.run.checkpoint, observed_walls(self.telemetry["tof"], 200))
-                            if len(candidates) == 1:
+                            if self._telemetry_generation != last_gen:
+                                last_gen = self._telemetry_generation
+                                samples.append(list(self.telemetry["tof"]))
+                            med = median_tof(samples)
+                            candidates = heading_candidates(
+                                self.run.world,
+                                self.run.checkpoint,
+                                observed_walls(med, wall_threshold),
+                            )
+                            if len(candidates) == 1 and len(samples) >= min(3, wait_samples):
                                 self.run.pose.heading = next(iter(candidates))
                                 break
-                        await asyncio.sleep(0.02)
+                            if len(samples) >= wait_samples:
+                                break
+                        await asyncio.sleep(sample_interval)
                     if self.run.pose.heading is None:
-                        self.log.write("heading_ambiguous", durable=True)
+                        if policy == "auto" and len(candidates) > 1:
+                            self._disambiguate_candidates = set(candidates)
+                            self._restored = True
+                            self.log.write(
+                                "heading_ambiguous_awaiting_button",
+                                candidates=sorted(int(c) for c in candidates),
+                                durable=True,
+                            )
+                            return
+                        self.log.write(
+                            "heading_ambiguous",
+                            candidates=sorted(int(c) for c in candidates),
+                            durable=True,
+                        )
                         return
                 await self.link.execute(MessageType.CONFIG_SET, bytes([0, int(self.run.pose.heading)]))
                 self.run.save()
@@ -176,14 +234,93 @@ class Controller:
             except (LinkLostError, OSError, RuntimeError, asyncio.TimeoutError, ValueError) as error:
                 self.log.write("restore_failed", error=str(error), durable=True)
 
+    async def _disambiguate(self) -> None:
+        """Execute post-button safe step-out/return disambiguation for ambiguous LoP heading."""
+        candidates = set(self._disambiguate_candidates)
+        checkpoint = self.run.checkpoint
+        safety = self.config.get("safety", {})
+        wall_threshold = int(safety.get("wall_threshold_mm", 200))
+        relative = safe_disambiguation(self.run.world, checkpoint, candidates)
+        if relative is None:
+            self._disambiguate_candidates.clear()
+            self._button_pending = False
+            self.log.write(
+                "heading_disambiguation_unsafe",
+                candidates=sorted(int(c) for c in candidates),
+                durable=True,
+            )
+            return
+        provisional = min(candidates, key=int)
+        await self.link.execute(MessageType.CONFIG_SET, bytes([0, int(provisional)]))
+        if relative:
+            delta = -90 if relative == 3 else relative * 90
+            await self.link.execute(MessageType.TURN, struct.pack("<h", delta), 8)
+            await self.events.join()
+        moved_prov = provisional.turn(relative)
+        prov_target = self.run.world.destination(checkpoint, moved_prov)
+        self.target = None
+        await self.link.execute(
+            MessageType.MOVE_TILE,
+            struct.pack("<Bhhh", 1, prov_target.x, prov_target.y, prov_target.z),
+            20,
+        )
+        await self.events.join()
+        med_next = await self._collect_median_tof(5, 0.03)
+        surviving: set[Heading] = set()
+        if med_next is not None:
+            obs_next = observed_walls(med_next, wall_threshold)
+            for h in candidates:
+                h_moved = h.turn(relative)
+                target_h = self.run.world.destination(checkpoint, h_moved)
+                known = self.run.world.cell(target_h).walls
+                if all(
+                    obs_next[s] == Wall.UNKNOWN
+                    or known[(s + int(h_moved)) % 4] == Wall.UNKNOWN
+                    or obs_next[s] == known[(s + int(h_moved)) % 4]
+                    for s in range(4)
+                ):
+                    surviving.add(h)
+        # Return along the exact reversed safe path back to the checkpoint.
+        await self.link.execute(MessageType.TURN, struct.pack("<h", 180), 8)
+        await self.events.join()
+        await self.link.execute(
+            MessageType.MOVE_TILE,
+            struct.pack("<Bhhh", 1, checkpoint.x, checkpoint.y, checkpoint.z),
+            20,
+        )
+        await self.events.join()
+        self._disambiguate_candidates.clear()
+        self._button_pending = False
+        if len(surviving) == 1:
+            resolved_initial = next(iter(surviving))
+            final_heading = resolved_initial.turn(relative + 2)
+            await self.link.execute(MessageType.CONFIG_SET, bytes([0, int(final_heading)]))
+            self.run.pose = Pose(checkpoint, final_heading)
+            self.run.button()
+            self._observation_after = time.monotonic()
+            self._observation_generation = self._telemetry_generation + 2
+            self.log.write(
+                "heading_disambiguated",
+                position=checkpoint.key(),
+                heading=int(final_heading),
+                durable=True,
+            )
+            return
+        self.log.write(
+            "heading_disambiguation_ambiguous",
+            surviving=sorted(int(c) for c in surviving),
+            durable=True,
+        )
+
     def _observe(self):
         if not self.telemetry or time.monotonic() - self.telemetry["received"] > 0.3:
             return
         if self.telemetry["valid"] & 3 != 3:
             return
         position, heading = self.run.pose.position, self.run.pose.heading
+        wall_threshold = int(self.config.get("safety", {}).get("wall_threshold_mm", 200))
         self.log.write("observation", position=position.key(), heading=int(heading), tof=self.telemetry["tof"])
-        for relative, wall in enumerate(observed_walls(self.telemetry["tof"], 200)):
+        for relative, wall in enumerate(observed_walls(self.telemetry["tof"], wall_threshold)):
             if wall != Wall.UNKNOWN:
                 self.run.world.observe_wall(position, heading.turn(relative), Wall(wall))
         self.run.world.cell(position).unverified = False

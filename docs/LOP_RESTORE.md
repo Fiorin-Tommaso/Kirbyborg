@@ -14,10 +14,12 @@ Il checkpoint non elimina le osservazioni successive. Un LoP mantiene la mappa c
 4. Riaccensione: Mega invia BOOT affidabile ed è fermo.
 5. Pi rileva il nuovo counter, conserva timer/premi/kit e passa a LOP_WAIT.
 6. Pi invia lo stato completo con session/offset/CRC; Mega verifica, committa e invia READY.
-7. Pi confronta le quattro rotazioni dei muri del checkpoint con letture ToF fresche. Heading univoco: aggiorna il mirror da fermo; heading ambiguo: policy conservativa STOP.
-8. Il solo pulsante fisico riprende la run quando heading e restore sono validi. Una pressione ricevuta durante il ri-orientamento viene memorizzata; non servono SSH o altre azioni remote.
-
-In un checkpoint perfettamente simmetrico le letture locali non contengono abbastanza informazione per scegliere un heading. `safe_disambiguation` individua eventuali direzioni sicure in tutte le ipotesi, ma il controller attuale non esegue automaticamente tale manovra: resta fermo. Questo limite va provato e dichiarato prima della gara; non va nascosto con una direzione inventata.
+7. Pi confronta le quattro rotazioni dei muri del checkpoint usando la **mediana** di campioni ToF freschi (`restore_wait_samples`, soglia `wall_threshold_mm` configurabile) e preferendo i match senza lati `UNKNOWN`. Heading univoco: aggiorna il mirror da fermo (`CONFIG_SET`).
+8. **Heading ambiguo dopo LoP (`unknown_heading_policy: auto`):**
+   - Il Pi imposta `_restored = True` e attende il solo pulsante fisico (`BUTTON_PRESSED`): **nessuna azione motoria viene eseguita prima del pulsante** (il flag `_button_pending` viene preservato).
+   - Dopo `BUTTON_PRESSED`, `Controller._disambiguate()` chiama `safe_disambiguation()` per scegliere una direzione relativa aperta in **tutte** le ipotesi verso una tile già visitata, verificata, allo stesso livello `z`, non nera, non blu, senza ostacoli/rampe/scale.
+   - Esegue passo corto in quella direzione, confronta le letture ToF mediane sulla tile adiacente nota, torna al checkpoint (rotazione 180° + passo indietro) e, se l'ipotesi sopravvissuta è univoca, aggiorna `CONFIG_SET` e riprende la run (`RUNNING`).
+   - Se nessuna direzione sicura esiste o l'ambiguità permane (es. corridoio simmetrico esteso su entrambi i lati), logga `heading_disambiguation_unsafe` / `heading_disambiguation_ambiguous` e resta fermo in sicurezza (fallback prudente senza indovinare).
 
 ## Interruzioni
 
