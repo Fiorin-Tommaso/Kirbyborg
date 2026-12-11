@@ -24,7 +24,7 @@
 
 ## Calibrazione e software
 
-- [ ] Configurazioni reali senza TODO irrisolti; nessuna dimensione/camera/mappa simulata usata come dato hardware.
+- [ ] Configurazioni reali senza TODO irrisolti; `reverse_speed_mm_s > 0` calibrato (check pre-run blocca la partenza se `0`); nessuna dimensione/camera/mappa simulata usata come dato hardware.
 - [ ] Configurazione EEPROM effettiva registrata e coerente con build e geometria.
 - [ ] Python ≥3.11 sul Pi, USB/CSI, seriale e permessi del servizio provati sul sistema target.
 - [ ] Tutti i test Python/native e build firmware rieseguiti; report conservato.
@@ -48,7 +48,7 @@
 
 - [ ] Procedura fisica comunicata all'arbitro prima della run; nessun SSH o comando remoto previsto durante la run.
 - [ ] Ricollocazione sull'ultimo checkpoint/start, nei quattro orientamenti, provata.
-- [ ] Checkpoint simmetrico gestito come caso ambiguo fermo; questo limite dichiarato, non nascosto con heading arbitrario.
+- [ ] Checkpoint simmetrico: testato passo sicuro di disambiguazione post-pulsante (`_disambiguate`) e fallback conservativo su casi irrisolvibili; dichiarare all'arbitro la procedura fisica (solo pulsante + interruttore).
 - [ ] Restore completo, CRC/sessione/chunk e nuovo BOOT durante restore provati.
 - [ ] Nessuna azione prima di READY, orientamento valido e pulsante fisico.
 - [ ] Mappa completa, nere, premi e kit conservati; post-checkpoint riconfermato senza duplicazioni.

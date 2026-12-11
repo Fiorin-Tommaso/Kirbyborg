@@ -1,9 +1,13 @@
+"""LAB/HSV color classifier and five-color calibration helper for cognitive targets."""
 from __future__ import annotations
 
 import cv2
 import numpy as np
 
-COLOR_BGR = {"black": (10, 10, 10), "red": (0, 0, 220), "yellow": (0, 220, 220), "green": (0, 170, 0), "blue": (220, 0, 0)}
+COLOR_BGR = {
+    "black": (10, 10, 10), "red": (0, 0, 220), "yellow": (0, 220, 220),
+    "green": (0, 170, 0), "blue": (220, 0, 0),
+}
 
 
 class ColorClassifier:
@@ -15,7 +19,10 @@ class ColorClassifier:
         color = np.array(bgr, dtype=np.uint8).reshape(1, 1, 3)
         if self.calibration:
             lab = cv2.cvtColor(color, cv2.COLOR_BGR2LAB)[0, 0].astype(float)
-            ranked = [(float(np.linalg.norm(lab - np.asarray(reference))), name) for name, reference in self.calibration.items()]
+            ranked = [
+                (float(np.linalg.norm(lab - np.asarray(ref))), name)
+                for name, ref in self.calibration.items()
+            ]
             distance, name = min(ranked)
             return name if distance <= self.max_lab_distance else None
         h, s, v = cv2.cvtColor(color, cv2.COLOR_BGR2HSV)[0, 0]

@@ -1,6 +1,6 @@
 from enum import IntEnum
 
-PROTOCOL_VERSION = 1
+PROTOCOL_VERSION = 2
 MAX_PACKET_SIZE = 192
 MAX_PAYLOAD_SIZE = 180
 ACK_TIMEOUT_S = 250 / 1000
@@ -48,7 +48,7 @@ PAYLOAD_FORMATS = {
     MessageType.HEARTBEAT: '<',
     MessageType.BOOT: '<BHI',
     MessageType.BUTTON_PRESSED: '<',
-    MessageType.TELEMETRY: '<4hhhhBHBHBBBB',
+    MessageType.TELEMETRY: '<4hhhhBHBHBBBB4H',
     MessageType.EVENT: '<BB',
     MessageType.CMD_DONE: '<B',
     MessageType.CMD_FAIL: '<BB',

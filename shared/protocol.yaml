@@ -1,4 +1,4 @@
-version: 1
+version: 2
 framing: COBS
 delimiter: 0
 crc: CRC16_CCITT_FALSE
@@ -25,7 +25,7 @@ messages:
   HEARTBEAT: {id: 12, direction: pi_to_mega, format: "<", fields: []}
   BOOT: {id: 129, direction: mega_to_pi, format: "<BHI", fields: [reset_cause, fw_version, boot_counter]}
   BUTTON_PRESSED: {id: 130, direction: mega_to_pi, format: "<", fields: []}
-  TELEMETRY: {id: 131, direction: mega_to_pi, format: "<4hhhhBHBHBBBB", fields: [tof_front, tof_right, tof_rear, tof_left, yaw_cdeg, pitch_cdeg, roll_cdeg, floor, current_ma, validity, free_ram, heading, started, stopped, hardware_confirmed]}
+  TELEMETRY: {id: 131, direction: mega_to_pi, format: "<4hhhhBHBHBBBB4H", fields: [tof_front, tof_right, tof_rear, tof_left, yaw_cdeg, pitch_cdeg, roll_cdeg, floor, current_ma, validity, free_ram, heading, started, stopped, hardware_confirmed, floor_r, floor_g, floor_b, floor_clear]}
   EVENT: {id: 132, direction: mega_to_pi, format: "<BB", fields: [event_type, data]}
   CMD_DONE: {id: 133, direction: mega_to_pi, format: "<B", fields: [command_sequence]}
   CMD_FAIL: {id: 134, direction: mega_to_pi, format: "<BB", fields: [command_sequence, reason]}

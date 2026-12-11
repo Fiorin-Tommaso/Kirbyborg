@@ -2,68 +2,36 @@
 
 ## Stato della consegna software
 
-Firmware, applicazione Pi, simulatore e test sono implementati. Le risposte seguenti restano necessarie per trasformare i placeholder in configurazione reale: non sono stati abilitati movimenti sul robot basati su pin ipotetici. Consultare `TESTING.md` e `hardware/CALIBRATION.md` per prove disponibili e limiti fisici.
+Firmware, applicazione Pi, disambiguazione post-LoP, simulatore e suite di test F0–F5 sono implementati.
+La lettura di `docs/inputs/Schematic_Kirby_2026-11-13.pdf` ha già risolto e confermato:
+- pin motore (`M1PWM=12`, `M1DIR=10`, `M2PWM=9`, `M2DIR=8`, I2C `SDA=20`/`SCL=21`);
+- **assenza** di `M2FB` su U3 (stallo M2 rilevato indirettamente tramite deriva yaw in `MotionController`);
+- posizione della IMU `U1` (`MOD-MPU-6050`) su **canale mux 6** (`TODO_IMU_BUS_CHANNEL = 6`);
+- mappatura reale TCA9548A: Ch 0 → CN1, Ch 1 → CN3, Ch 2 → CN2, Ch 3 → CN5, Ch 4 → CN6, Ch 5 → CN4, Ch 6 → U1, Ch 7 → NC.
 
-## Blocco documentale immediato
+Restano aperti **esclusivamente** i punti seguenti (necessari prima di abilitare `HW_MUX_SENSORS_CONFIRMED`, `HW_MOTORS_CONFIRMED` e i test su pista).
 
-**Q0 — Puoi fornire `Schematic_Kirby_2026-11-13.pdf` e `Schematic_Kirby_2026-11-13__1_.pdf`?**  
-Sono gli unici allegati richiesti non disponibili. Servono per confrontare le revisioni, ricostruire la netlist, confermare indirizzo/reset del mux, posizione della MPU e tutti i pin del Mega.
+---
 
-## Domande hardware richieste
+## Blocco schemi e hardware PCB
 
-1. **Sensori I2C:** quanti VL53L1X e APDS9960 sono montati, dove sono orientati e a quali connettori/canali CN1–CN6 sono collegati? La MPU-6050 è sul bus principale o dietro il mux? Quali sono i livelli di `AD0` e i collegamenti di `RST`, `A0`–`A2` del mux?
-   - Placeholder: `TODO_SENSOR_CHANNEL_MAP`, `TODO_IMU_BUS_CHANNEL`, `TODO_TCA9548A_ADDRESS`, `TODO_MPU6050_ADDRESS`.
-   - Vincolo: un solo VL53L1X o APDS9960 per canale, salvo una diversa strategia hardware di cambio indirizzo verificata.
+- **Q0 — Seconda revisione schema (`Schematic_Kirby_2026-11-13__1_.pdf`):** il file non è presente in `docs/inputs/` (è presente solo il layout PCB `PCB_PCB_Kirby_2026-11-13_1.pdf`). Serve per confrontare le due revisioni schematiche.
+- **Q1 — `U3` pin `VDD` (pin 4 e 9) e `RST` di `U2`:** su `Schematic_Kirby_2026-11-13.pdf` entrambi i `VDD` di U3 e `RST` del TCA9548A risultano non connessi. Verificare se i moduli breakout li gestiscono internamente prima di alimentare.
+- **Q2 — Indirizzi reali I2C (`TODO_TCA9548A_ADDRESS`, `TODO_MPU6050_ADDRESS`):** `A0..A2` di U2 e `AD0` di U1 sono flottanti sullo schema; confermare `0x70` e `0x68` con `i2c_scan`.
 
-2. **Encoder:** ci sono encoder? Se sì, quanti canali per motore e su quali pin/interrupt del Mega?
-   - Placeholder: `TODO_ENCODER_PRESENT`, `TODO_PIN_ENCODER_LEFT_A/B`, `TODO_PIN_ENCODER_RIGHT_A/B`.
-   - Se assenti: stima della tile tramite ToF, eventi dei muri laterali e velocità calibrata; interfaccia di odometria predisposta per encoder futuri.
+## Risposte hardware mancanti (Sezione 2)
 
-3. **Attuatori e comandi:** quali pin usano servo, Identification Light e pulsante di start? Come è cablato l'interruttore di taglio? A quale pin verrà collegato il filo volante `D2`?
-   - Placeholder: `TODO_PIN_SERVO`, `TODO_PIN_IDENTIFICATION_LIGHT`, `TODO_PIN_START_BUTTON`, `TODO_PIN_POWER_CUT_SENSE` se si vuole telemetria.
-   - `D2`: **nessun placeholder numerico e nessuna assegnazione firmware** fino a istruzione esplicita. Il datasheet MC33926 lo definisce attivo basso.
-   - Verificare inoltre se il driver espone `M2FB` e un secondo `SF`: `TODO_M2FB_PRESENT`, `TODO_MOTOR_SF_COUNT`.
+1. **Sensori su CN1–CN6 (`TODO_SENSOR_CHANNEL_MAP`):** quali CN1–CN6 ospitano VL53L1X (e con quale orientamento 0/1/2/3) e quali APDS9960 (pavimento)? Verificare compatibilità 5 V dei breakout rispetto ai pull-up `RN1`/`RN2` a `+5V`.
+2. **Encoder (`TODO_ENCODER_PRESENT`, `TODO_PIN_ENCODER_*`):** non presenti sullo schema; confermare se assenti o montati esternamente e su quali pin interrupt.
+3. **Attuatori e comandi esterni alla PCB:** pin reali di `TODO_PIN_SERVO`, `TODO_PIN_IDENTIFICATION_LIGHT`, `TODO_PIN_START_BUTTON`, eventuale `TODO_PIN_POWER_CUT_SENSE`, `TODO_PIN_M1_FB`, `TODO_PIN_MOTOR_SF`.
+4. **Filo volante `D2`:** **nessuna assegnazione nel firmware** fino a istruzione esplicita (pin Mega oppure `+5V` fisso tramite pull-up).
+5. **Camere (`TODO_CAMERA_CONFIG`, `TODO_CAMERA_DISPENSER_SIDE_MAPPING`):** modello, CSI/USB, numero, orientamento e corrispondenza lato ToF ↔ lato dispenser.
+6. **Dispenser (`TODO_KIT_CAPACITY`, `TODO_DISPENSER_SIDES`, `TODO_SERVO_TIMING`):** un lato o entrambi, capacità reale, angoli `SERVO_HOME_DEG`/`SERVO_RELEASE_DEG` e tempi reali.
+7. **Collegamento Pi ↔ Mega:** confermare USB (`/dev/ttyACM0`) vs UART su pin (con level shifter 5 V ↔ 3,3 V).
+8. **Separazione alimentazione Pi (`TODO_PI_POWER_SEPARATE`):** verificare che `SW1` spenga Mega e motori lasciando acceso il Raspberry Pi, senza retroalimentazione USB.
+9. **Dimensioni massime del campo (`TODO_MAX_W`, `TODO_MAX_H`, `TODO_MAX_LEVELS`):** confermare il massimo atteso in gara (default prudente per il simulatore: 16×16×3 = 768 celle ≤ limite 2.048 celle del `MapMirror`).
+10. **Meccanica (`TODO_DRIVE_GEOMETRY`, `TODO_WHEEL_DIAMETER_MM`, `TODO_TRACK_WIDTH_MM`, `TODO_ROBOT_FOOTPRINT_MM`):** n. motori/ruote, diametro ruote, carreggiata, larghezza/lunghezza robot, rapporto di riduzione e distanza sensore pavimento → bordo anteriore (per formula riflesso nero).
 
-4. **Visione e dispenser:** quali camere sono installate (modello, CSI/USB), dove e con quale orientamento? Il dispenser serve uno o entrambi i lati? Quanti kit contiene e con quale cinematica?
-   - Placeholder: `TODO_CAMERA_CONFIG`, `TODO_DISPENSER_SIDES`, `TODO_CAMERA_DISPENSER_SIDE_MAPPING`, `TODO_KIT_CAPACITY`, `TODO_SERVO_TIMING`.
-   - Il backend attuale del servo eroga soltanto sul lato 0; per entrambi i lati servono cinematica e cablaggio verificati.
-   - Assunzione di progetto, non dato hardware: una o due camere basse laterali collegate al Pi.
+## Chiarimento regolamentare da porre all'arbitro / comitato
 
-5. **Collegamento Pi ↔ Mega:** è USB oppure UART sui pin? Se UART, è già presente un level shifter bidirezionale/adatto ai segnali usati?
-   - Placeholder: `TODO_SERIAL_TRANSPORT`.
-   - Default di sviluppo: USB, Mega `Serial`, Pi `/dev/ttyACM0`.
-   - Vincolo: il Mega è a 5 V e il Pi a 3,3 V; nessun collegamento UART diretto non verificato.
-
-6. **Alimentazione:** il Pi è su una linea separata da quella interrotta dall'interruttore post-LoP? Quali sono tensioni, regolatori, capacità e masse comuni?
-   - Placeholder: `TODO_PI_POWER_SEPARATE`, `TODO_POWER_ARCHITECTURE`.
-   - Requisito del progetto: il taglio deve spegnere Mega e motori lasciando il Pi attivo. Se oggi non è così, serve una modifica elettrica prima di validare la procedura.
-
-7. **Dimensioni massime del campo:** quali valori massimi di tile in larghezza/altezza e livelli devono essere supportati?
-   - Placeholder: `TODO_MAX_W`, `TODO_MAX_H`, `TODO_MAX_LEVELS`.
-   - Non viene scelta una dimensione arbitraria: determina SRAM del mirror, dimensione frame/chunk e limiti del simulatore.
-
-8. **Meccanica:** due motori con trazione differenziale? Quattro ruote accoppiate, cingoli o altra configurazione? Diametro ruote, rapporto di riduzione, larghezza e lunghezza del robot, posizione del centro di rotazione?
-   - Placeholder: `TODO_DRIVE_GEOMETRY`, `TODO_WHEEL_DIAMETER_MM`, `TODO_TRACK_WIDTH_MM`, `TODO_ROBOT_FOOTPRINT_MM`.
-   - Verificare anche verso di rotazione dei motori, massa, altezza complessiva ≤25 cm e posizione dei sensori pavimento rispetto al bordo del robot.
-
-## Assunzioni operative che non modificano il regolamento
-
-- Il timer degli 8 minuti parte con il gioco/calibrazione e non viene azzerato dal primo movimento o da un LoP. La CLI `new_run` prepara la sessione; `arm` registra l'effettivo istante di inizio gioco, anche tramite `--game-start-utc`.
-- Dopo un `BOOT` inatteso del Mega durante `RUNNING`, il Pi tratta l'evento come LoP/reboot, mantiene i motori fermi e avvia il ripristino; non crea una nuova run.
-- Il Pi resta autorevole per mappa e punteggio. Il Mega riceve una copia per i soli riflessi di sicurezza e non prende decisioni strategiche.
-- Le celle esplorate dopo l'ultimo snapshot affidabile diventano `unverified`; muri e premi già confermati non vengono duplicati.
-- In caso di orientamento ambiguo dopo LoP il controller resta fermo. La ricerca di una direzione sicura in tutte le ipotesi è disponibile come logica di localizzazione, ma non è autorizzata come manovra automatica reale.
-- Il restore trasferisce il JSON completo; il mirror Mega mantiene una bitmap di sicurezza da 512 byte (2.048 celle), con staging atomico e CRC32. Il budget e i limiti sono in `ARCHITECTURE.md` e `TESTING.md`.
-- PID, velocità, soglie principali e geometria sono in `config.h`/EEPROM e `config.yaml`. Restano euristiche di filtro/assestamento da validare sul banco: non sono dati hardware certificati.
-
-## Informazioni da misurare prima dell'integrazione reale
-
-- Pin e valori dei pull-up I2C, indirizzi rilevati su ogni canale e comportamento del bus a 400 kHz.
-- Polarità e fault del driver motore, lettura `M1FB`/eventuale `M2FB`, verso PWM/DIR e corrente di stallo.
-- Sensibilità del riflesso nero rispetto alla posizione del sensore e alla massima velocità.
-- Tempo di frenata, deriva del giroscopio, accuratezza della svolta e distanza percorsa senza encoder.
-- Velocità reale di retreat (`reverseSpeedMmPerSecond`): zero disabilita la retromarcia automatica sul nero.
-- Dislivello che identifica una transizione di piano (`levelTransitionHeightMm`) e soglie pitch/accelerazione; `TODO_RAMP_CALIBRATED` resta falso finché non misurati.
-- Classificazione RGB/Clear sotto luce variabile e con flash.
-- Sequenza del servo, numero effettivo di kit, punto di caduta e visibilità all'arbitro.
-- Consumo e autonomia del Pi durante LoP e ripristino, incluso il tempo di avvio dei servizi.
+- **Q-REG-SBV (`§5.6.6`, `§5.6.7`, `§5.6.12`, pp. 25–26):** il regolamento definisce il punteggio di visita blu (30 alla prima visita, −10 per rivisita, min 0) ma non definisce esplicitamente se una tile blu rivisitata continui a valere `SBV = 1` nel Reliability Bonus e nell'Exit Bonus. Il codice usa di default `sbv_counts_revisited_tiles = true` (`len(ledger["blue"])`) e supporta l'opzione `false` per verifica comparativa. Chiedere conferma scritta al comitato/arbitro prima della gara.

@@ -1,0 +1,9 @@
+__pycache__/
+*.py[cod]
+.pytest_cache/
+firmware/.pio/
+.venv/
+.venv39/
+*.tmp
+state/*
+!state/.gitkeep

@@ -1,74 +1,62 @@
-# Test, risultati e limiti
+# Test, risultati, copertura e limiti
 
-## Ambiente verificato
+## Ambiente verificato (Fase B — 2026-12-11)
 
-Data: 2026-11-13. Windows x64, Python locale 3.9 tramite `py -3`, OpenCV headless/NumPy, pytest e PlatformIO. Il pacchetto distribuito richiede Python ≥3.11 sul Pi: l'esecuzione locale non certifica quella piattaforma. I test C++ native sono stati eseguiti con wrapper GCC/G++ per Zig; su Linux usare GCC/Clang C++17.
+- **Sistema:** Windows x64 (`win32`), Python **3.9.6** (`py -3.9`), `pytest 8.4.2`, `anyio 4.12.1`, `PyYAML`, `pyserial`, `numpy`, `opencv-python-headless`, `pypdf`.
+- **Nota Python ≥ 3.11:** il pacchetto `raspberry/pyproject.toml` richiede Python ≥ 3.11 sul Raspberry Pi target; l'esecuzione locale su Python 3.9.6 non certifica il runtime 3.11+ sul Pi.
+- **Limitazione toolchain C++/PlatformIO in questo ambiente:** `pio` 6.2.0 è presente, ma l'ambiente è **offline / privo di rete** e privo di compilatore `g++`/`gcc`/`avr-gcc` nel `PATH`. Pertanto:
+  - `pio test -d firmware -e native` è **fallito** al download di `throwtheswitch/Unity @ ^2.6.1` (`HTTPClientError`).
+  - `pio run -d firmware -e megaatmega2560` (e i 6 ambienti di bring-up) sono **falliti** al download di `arduino-libraries/Servo @ 1.3.0` (`HTTPClientError`).
+  - `avr-size` sui binari modificati in F1/F2/F4 **non è stato eseguito** in questo ambiente: i valori `4.178 B` SRAM / `32.288 B` flash della versione precedente restano storici e vanno ricalcolati su una macchina con cache PlatformIO completa.
+- **Nessuna prova hardware-in-the-loop né `--upload` è stata eseguita.**
 
-Nessun collegamento al robot, nessun upload firmware, installazione di servizio o prova hardware-in-the-loop è stato eseguito.
+## Confronto `TESTING.md` dichiarato (Fase A) vs eseguito (Fase B)
 
-## Risultati registrati
+| Verifica | Dichiarato Fase A (2026-11-13) | Eseguito Fase B (2026-12-11) | Note |
+|---|---|---|---|
+| `shared/generate_protocol.py` | Passato | **Passato** (`protocol_gen.h`, `protocol_gen.py` v2) | Rigenerato con telemetria 32 B |
+| `shared/generate_pins.py` | Passato | **Passato** (`M1PWM=12, M1DIR=10, M2PWM=9, M2DIR=8`) | Da `Schematic_Kirby_2026-11-13.pdf` |
+| Suite Python originale | 80 passati | **80 passati** (più 40 nuovi test F2/F3/F5) | Richiesto `pythonpath = ["src"]` in `pyproject.toml` |
+| Suite Python completa finale | — | **120 passati, 1 skippato** in `95,18 s` | 1 skippato su Win32: `test_serial_link_over_posix_pty_against_virtual_mega` (`pty.openpty()` solo POSIX; coperto su Win32 tramite `loop://`) |
+| `pio test -d firmware -e native` | 8 passati | **Non eseguibile** (`HTTPClientError` offline su Unity) | Da rieseguire su host con cache/rete |
+| `pio run -d firmware -e megaatmega2560` (+ 6 bring-up) | Riuscito (`4.178 B` SRAM) | **Non eseguibile** (`HTTPClientError` offline su Servo) | Da rieseguire su host con cache/rete + `avr-size` |
 
-| Verifica | Esito |
-|---|---|
-| Suite Python finale | 80 test superati in 55,72 s, inclusi pin verificati, deadline e tutte le 53 PNG del manifest |
-| Logica mappa/scoring e visione | 50 test mirati superati |
-| Unity native aggiornato | 8 test superati |
-| Firmware operativo Mega | Build riuscita: SRAM statica 4.178/8.192 byte, flash 32.288/253.952 byte |
-| Sei firmware di banco | Tutte le build riuscite: 1.142 byte SRAM e 14.252 byte flash ciascuna |
-| Dataset | 53 immagini sintetiche deterministiche, manifest e rigetto delle due combinazioni false |
-| Run CLI 6×6×2, seed 8 | ENDED; 71 celle visitate, 1 nera evitata, nessun ingresso nero, exit completata; score stimato 325, classificazione non provvisoria |
+## Comandi eseguiti e copertura Python (Fase B)
 
-I valori AVR appartengono alla configurazione hardware disabilitata consegnata. Restano 4.014 byte nominali fra stack/heap/buffer dinamici, non 4.014 byte aggiuntivi disponibili per la mappa. Abilitare i sensori cambia il caso peggiore e può aggiungere allocazioni dinamiche. Le ultime build non segnalano warning applicativi sui confronti signed/unsigned corretti.
-
-## Riproduzione
-
-Dalla radice del progetto, con dipendenze installate:
-
-```sh
-python shared/generate_protocol.py
-python shared/generate_pins.py
-PYTHONPATH=raspberry/src python -m pytest raspberry/tests --tb=short
-python -m platformio test -d firmware -e native
-python -m platformio run -d firmware -e megaatmega2560 -e i2c_scan -e motor_test -e sensor_test -e servo_test -e led_test -e calibration
-PYTHONPATH=raspberry/src python -m rescue.cli simulate --seed 8 --width 6 --height 6 --levels 2
+```powershell
+py -3.9 shared/generate_protocol.py
+py -3.9 shared/generate_pins.py
+cd raspberry; py -3.9 -m pytest tests -v --tb=short
+# Risultato: 120 passed, 1 skipped in 95.18s
 ```
 
-Su Windows usare `py -3` al posto di `python`. La configurazione native richiede un compilatore C++17 disponibile nel PATH; i wrapper della macchina di sviluppo non fanno parte dell'archivio del progetto. Non usare gli ambienti di banco durante una run operativa. Nessuno dei comandi di build sopra carica firmware.
+`pytest-cov` non è installato nell'ambiente offline; è stata misurata la copertura di istruzioni tramite modulo standard `trace.Trace` sul sottoinsieme `test_protocol`, `test_state_planner`, `test_f2_correctness`, `test_f3_disambiguation`, `test_f5_coverage`:
 
-## Copertura automatica
+- **Totale sottoinsieme misurato:** **1.356 / 1.635 istruzioni (82,9%)**.
+- Moduli ad alta copertura: `world_map.py` (95,4%), `exploration.py` (94,4%), `localization.py` (93,3%), `scoring.py` (92,5%), `codec.py` (92,0%), `run_state.py` (90,0%), `serial_link.py` (89,8%), `detector.py` (89,4%), `mission.py` (87,3%), `persistence.py` (83,9%), `application.py` (81,9%).
+- **Righe non coperte rilevanti:**
+  - `vision/camera.py` (0% nel sottoinsieme senza `test_vision.py`; `Picamera2` / `cv2.VideoCapture` hardware reali non presenti);
+  - `cli.py` (40,5%: rami `run_hardware()`, `calibrate()` e CLI arg parsing su seriale fisica);
+  - `config.py` (43,5%: `validate_for_hardware()` con config reale completa senza `TODO_*`);
+  - `application.py` (rami camera reale vs `self.simulator`).
 
-### Protocollo e mirror
+## Audit critico dei test esistenti (Sezione 3)
 
-CRC16 `123456789=0x29B1`; COBS con zeri, frammentazione, concatenazione, corruzione, blocchi tronchi e overflow scartato fino al delimitatore. Dimensione massima e generazione C++/Python confrontata direttamente con `protocol.yaml`. Generazione pin soltanto da righe verificate, numeri sintetici di test separati dalla configurazione reale e nessuna assegnazione D2. Restore con CRC32, offset/sessione, staging atomico e nere nel mirror. Perdita di ACK e completion; nessuna seconda esecuzione del LED per recuperare una completion persa. Reboot al secondo chunk: READY non viene anticipato e il restore successivo riparte in una nuova sessione.
+| File di test | Cosa asserisce davvero | Limiti / test tautologici o ciechi |
+|---|---|---|
+| `firmware/test/test_native/test_protocol.cpp` (8 test) | Verifica reale di CRC16, COBS, parser corrotto/overflow, `MapMirror`, `classifyFloor`, `FloorHysteresis`, `BlueGuard`, `Pid`. | **Non copre** `MotorDriver`, `SensorArray`, `MotionController`, `IdentificationLight`, `KitDispenser`, `main.cpp`. Quando i flag `HW_*_CONFIRMED` sono `false`, il codice di attuazione/I2C ritorna `false` in `begin()` senza esercitare i driver reali. |
+| `raspberry/tests/test_protocol.py` (10 test) | Verifica reale di CRC16, COBS, framing, coerenza `protocol.yaml ↔ protocol_gen.*`, regole `generate_pins.py`. | Il test pin usa una riga sintetica (`pin 44`) per non dipendere dal pinout fisico. |
+| `raspberry/tests/test_state_planner.py` (10 test) | Verifica reale di serializzazione 3D, SHA-256, LoP state/ledger, scoring, `heading_candidates`, `return_reserve`, `classification()`. | `test_wall_followers_classify_outer_ring_and_floating_center` usava una mappa completa, nascondendo `A4-1` (priorità 3 morta sulle frontiere incomplete). |
+| `raspberry/tests/test_simulation.py` (9 test) | Verifica `FrameParser`, ACK/retry, reboot a chunk 2, esplorazione random 4×4 (`VirtualMega` su `QueueTransport`). | Non testa `PySerialTransport` né UART fisica (coperto in `test_f5_coverage.py`). |
+| `raspberry/tests/test_recovery_mission.py` (11 test) | Verifica LoP su 4 orientamenti (checkpoint **non** simmetrico), multilivello, `Mission.rescue` con `RecordingLink`, deadline. | Non testava checkpoint simmetrici (nascondeva `A5-1`), né dipendenza della soglia tempo da `victim.health` (`A2-7`). |
+| `raspberry/tests/test_vision.py` (40 test) | Verifica `VictimDetector`, `ColorClassifier`, 3-frame `Camera.detections()` mockato e 53 PNG sintetiche. | Immagini sintetiche OpenCV; non verifica luci reali, prospettiva estrema o stampe cartacee. |
+| `test_f2_correctness.py`, `test_f3_disambiguation.py`, `test_f5_coverage.py` (41 test aggiunti) | Coprono timer monotonic + reboot Pi, `SBV` (entrambi i flag), `LIGHT_MARGIN_MS`, soglia `Mission` per salute, priorità flottanti, cache `classification()`, rientro impossibile, `resetCause`, `confidence` variabile, disambiguazione simmetrica in 4 rotazioni dopo `BUTTON_PRESSED`, `PySerialTransport` (`loop://` + `pty` POSIX), fuzz COBS/CRC 400 mutazioni, anelli adiacenti identici. | L'esecuzione fisica di motori, sensori I2C, riflesso nero e stampe reali resta esclusa fino a F1 completata e prove in pista. |
 
-### Stato, mappa, esplorazione e missioni
+## Refactoring leggibilità (F4): metriche prima / dopo
 
-JSON/SHA256 e replace atomico, corruzione rilevata, intenti incerti non ripetuti, mappa multilivello serializzata, checkpoint e ledger conservati. Run casuali 4×4 con seed 1/3/8: visita delle 15 celle non nere, nero evitato e ritorno sulla start. Run 4×4×2 con seed 3: 31 celle non nere e rampa premiata una sola volta. Quattro riavvii indipendenti con heading N/E/S/W e timer conservato. Queste sono prove accelerate del modello discreto, non run fisiche da 480 secondi. La deadline interrompe anche uno step in attesa di completion e invia STOP: non aspetta la fine di una primitiva oltre il tempo di gioco.
-
-Il planner non considera sicura per il rientro un'apertura non ancora attraversata. Le aperture fra celle già visitate sono ancora frontiere: possono nascondere un passaggio fra livelli. Test di stanza con anello esterno e centro flottante; classificazione provvisoria finché il grafo non è confermato. Il ledger aggiorna i punti di classificazione senza ripetere l'identificazione. Non sono prove delle singole figure grafiche ufficiali del PDF: il classificatore resta un'approssimazione sul grafo discreto da confrontare sul campo.
-
-Scoring cognitive, blu con minimo zero, kit e premi unici; harmed/stable/unharmed con LED completato prima dei kit. Esito kit incerto riserva l'inventario e non ripete il rilascio. Bassa confidenza, distanza oltre 150 mm e tile speciale non inviano LED/kit. La consegna del servo non certifica posizione finale del kit: il totale è una stima, non lo score arbitrale.
-
-### Visione
-
-Smiley ruotate nei tre stati, luminosità ridotta e rumore; cinque zone cognitive con colori adiacenti uguali e somme false. Scala 96/160/320 pixel, ellisse moderata, occlusione e immagine bianca rifiutate. Calibrazione LAB obbligatoriamente con tutti e cinque i colori. Percorso camera provato con tre frame coerenti e flash intermedio che annulla la candidatura. Tutte le 53 PNG distribuite vengono confrontate con il manifest.
-
-Sono immagini sintetiche e test con acquisizione simulata: non misurano recall, precisione, tasso di falsi positivi o latenza di USB/CSI reali. La rettifica affine di un'ellisse non è una ricostruzione prospettica completa di ogni stampa inclinata.
-
-### Logica firmware nativa
-
-Otto test per CRC, COBS, parser corrotto/overflow, commit mirror e guardia nere, classi/isteresi pavimento, sosta blu continuativa anche al wrap di millis, PID e angoli. Le build AVR verificano compilazione/link delle classi Arduino, non esecuzione fisica del MotionController, Wire, Servo o watchdog.
-
-## Prove fisiche ancora obbligatorie
-
-- Schemi e continuità, D2 invariato, alimentazioni separate e assenza di retroalimentazione USB.
-- WCET del loop 10 ms, bus I2C bloccato, latenza ToF e invalidazione dati; i timeout delle librerie non dimostrano un loop hard real-time.
-- SF/corrente/stallo, watchdog e arresto su heartbeat; PWM/DIR e reset con attuatori collegati.
-- Frenata nero prima di oltre metà footprint; retreat con spazio posteriore e velocità misurata.
-- Blu per ≥5 s reali; turn, tile, rampe/scale/dossi e cambio piano realmente completato.
-- LoP con Pi acceso, quattro orientamenti, checkpoint simmetrici e seriale riaperta senza nuovo BOOT. In quest'ultimo caso il recupero fisico/power-cycle rimane necessario.
-- Python ≥3.11, systemd, camere USB/CSI, orologio/RTC e servizio persistente sul Pi reale.
-- Stampa vittime, luce variabile/flash, raggio reale di 15 cm e kit visibili/stabili.
-- Run ripetute reali da otto minuti e confronto score con arbitro.
-
-Usare `hardware/CALIBRATION.md` e `PRE_GARA_CHECKLIST.md` per registrare le misure. Nessuna casella fisica è implicitamente superata dai test software.
+| Metrica | Prima di F4 | Dopo F4 |
+|---|---|---|
+| Righe > 120 caratteri (C++ `firmware/`) | **85** | **0** |
+| Righe > 120 caratteri (Python `raspberry/src/`) | **59** | **0** |
+| Funzioni > 60 righe (C++ `main.cpp::command()`, `MotionController::tick()`) | **2** | **0** (spezzate in `handleRestore`, `handleCalibration`, `handleAction`, `tickTurning`, `tickRetreating`, `tickMoving`) |
+| Funzioni > 60 righe (Python `raspberry/src/`) | **3** (`_disambiguate` 77, `_step` 64, `_handle` 84) | `0` in `_disambiguate`/`_step`/`_handle` (rimangono `run_loop` 63, `cli.main` 71, `generate_maze` 64, `_handle_restore` 65 per sola formattazione multi-riga) |

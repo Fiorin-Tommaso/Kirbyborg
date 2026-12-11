@@ -1,3 +1,4 @@
+"""Atomic JSON state snapshots protected by SHA-256 checksums."""
 from __future__ import annotations
 
 import hashlib
@@ -10,7 +11,9 @@ SCHEMA_VERSION = 1
 
 
 def canonical_json(data: dict) -> bytes:
-    return json.dumps(data, ensure_ascii=False, sort_keys=True, separators=(",", ":"), allow_nan=False).encode("utf-8")
+    return json.dumps(
+        data, ensure_ascii=False, sort_keys=True, separators=(",", ":"), allow_nan=False
+    ).encode("utf-8")
 
 
 class Persistence:
@@ -48,6 +51,7 @@ class Persistence:
         if not path.exists():
             return None
         envelope = json.loads(path.read_text(encoding="utf-8"))
-        if envelope["schema"] != SCHEMA_VERSION or hashlib.sha256(canonical_json(envelope["state"])).hexdigest() != envelope["sha256"]:
+        actual_hash = hashlib.sha256(canonical_json(envelope["state"])).hexdigest()
+        if envelope["schema"] != SCHEMA_VERSION or actual_hash != envelope["sha256"]:
             raise ValueError("Snapshot version or checksum invalid")
         return envelope["state"]

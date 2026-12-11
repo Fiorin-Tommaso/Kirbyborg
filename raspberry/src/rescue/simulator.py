@@ -1,3 +1,4 @@
+"""Protocol-compatible virtual Arduino Mega simulator, maze generator, and in-memory transport."""
 from __future__ import annotations
 
 import argparse
@@ -9,7 +10,7 @@ import time
 import zlib
 
 from .codec import Frame, FrameParser, decode_frame, encode_frame
-from .protocol_gen import MessageType
+from .protocol_gen import MessageType, PROTOCOL_VERSION
 from .world_map import Floor, Heading, Pose, Position, Victim, Wall, WorldMap
 
 
@@ -74,7 +75,11 @@ def generate_maze(width: int = 6, height: int = 6, seed: int = 1, levels: int = 
         stack = [root]
         while stack:
             source = stack[-1]
-            options = [(h, source.neighbor(h)) for h in Heading if world.contains(source.neighbor(h)) and source.neighbor(h) not in seen]
+            options = [
+                (h, source.neighbor(h))
+                for h in Heading
+                if world.contains(source.neighbor(h)) and source.neighbor(h) not in seen
+            ]
             if not options:
                 stack.pop()
                 continue
@@ -93,7 +98,9 @@ def generate_maze(width: int = 6, height: int = 6, seed: int = 1, levels: int = 
     for i, position in enumerate(suitable[3:8]):
         cell = world.cell(position)
         side = next((h for h in Heading if cell.walls[int(h)] == Wall.WALL), Heading.EAST)
-        cell.victims[str(int(side))] = Victim("smiley" if i % 2 else "cognitive", ["harmed", "stable", "unharmed"][i % 3], int(side))
+        health = ["harmed", "stable", "unharmed"][i % 3]
+        kind = "smiley" if i % 2 else "cognitive"
+        cell.victims[str(int(side))] = Victim(kind, health, int(side))
     for z in range(levels - 1):
         connections = []
         for source, cell in list(world.cells.items()):
@@ -102,7 +109,12 @@ def generate_maze(width: int = 6, height: int = 6, seed: int = 1, levels: int = 
             for direction in Heading:
                 adjacent = source.neighbor(direction)
                 target = Position(adjacent.x, adjacent.y, z + 1)
-                if world.contains(target) and cell.walls[int(direction)] == Wall.WALL and world.cell(target).walls[int(direction.turn(2))] == Wall.WALL and world.cell(target).floor != Floor.BLACK:
+                if (
+                    world.contains(target)
+                    and cell.walls[int(direction)] == Wall.WALL
+                    and world.cell(target).walls[int(direction.turn(2))] == Wall.WALL
+                    and world.cell(target).floor != Floor.BLACK
+                ):
                     connections.append((source, direction, target))
         if connections:
             source, direction, target = rng.choice(connections)
@@ -115,7 +127,10 @@ def generate_maze(width: int = 6, height: int = 6, seed: int = 1, levels: int = 
 
 
 class VirtualMega:
-    def __init__(self, transport, field: WorldMap, pose: Pose, time_scale: float = 0.01, seed: int = 1, auto_button: bool = False):
+    def __init__(
+        self, transport, field: WorldMap, pose: Pose,
+        time_scale: float = 0.01, seed: int = 1, auto_button: bool = False,
+    ):
         self.transport, self.field = transport, field
         self.pose = Pose.from_dict(pose.to_dict())
         self.checkpoint = pose.position
@@ -152,7 +167,10 @@ class VirtualMega:
 
     async def send(self, kind: MessageType, payload: bytes = b""):
         self._sequence = self._sequence % 255 + 1
-        reliable = kind in (MessageType.BOOT, MessageType.BUTTON_PRESSED, MessageType.EVENT, MessageType.CMD_DONE, MessageType.CMD_FAIL, MessageType.READY)
+        reliable = kind in (
+            MessageType.BOOT, MessageType.BUTTON_PRESSED, MessageType.EVENT,
+            MessageType.CMD_DONE, MessageType.CMD_FAIL, MessageType.READY,
+        )
         encoded = encode_frame(Frame(kind, self._sequence, payload, int(reliable)))
         if reliable:
             await self._outbox.put((self._sequence, encoded))
@@ -189,10 +207,10 @@ class VirtualMega:
         self._outbox = asyncio.Queue()
         self._delivery_task = asyncio.create_task(self._delivery_loop())
         self._tasks.append(self._delivery_task)
-        await self.send(MessageType.BOOT, struct.pack("<BHI", 8, 1, self.boot_counter))
+        await self.send(MessageType.BOOT, struct.pack("<BHI", 8, PROTOCOL_VERSION, self.boot_counter))
 
     async def run(self):
-        await self.send(MessageType.BOOT, struct.pack("<BHI", 1, 1, self.boot_counter))
+        await self.send(MessageType.BOOT, struct.pack("<BHI", 1, PROTOCOL_VERSION, self.boot_counter))
         self._delivery_task = asyncio.create_task(self._delivery_loop())
         self._tasks = [asyncio.create_task(self._telemetry_loop()), self._delivery_task]
         try:
@@ -204,7 +222,74 @@ class VirtualMega:
                 task.cancel()
             if self._motion_task:
                 self._motion_task.cancel()
-            await asyncio.gather(*self._tasks, *([self._motion_task] if self._motion_task else []), return_exceptions=True)
+            tasks = [*self._tasks, *([self._motion_task] if self._motion_task else [])]
+            await asyncio.gather(*tasks, return_exceptions=True)
+
+    async def _handle_restore(self, frame: Frame) -> bool:
+        """Handle RESTORE_BEGIN, RESTORE_CHUNK, and RESTORE_END frames."""
+        kind = frame.message_type
+        if kind == MessageType.RESTORE_BEGIN:
+            self.started = self.ready = False
+            if len(frame.payload) != 12:
+                await self.fail(frame.sequence)
+                return True
+            self.restore_session, size, crc = struct.unpack("<III", frame.payload)
+            self._expected = (size, crc)
+            self._stream.clear()
+            self._chunks = 0
+            await self.done(frame.sequence)
+            return True
+        if kind == MessageType.RESTORE_CHUNK:
+            self._chunks += 1
+            if self.restart_at_chunk == self._chunks:
+                self.restart_at_chunk = None
+                await self.reboot()
+                return True
+            bad_chunk = (
+                len(frame.payload) < 8
+                or struct.unpack("<I", frame.payload[:4])[0] != self.restore_session
+                or struct.unpack("<I", frame.payload[4:8])[0] != len(self._stream)
+            )
+            if bad_chunk:
+                await self.fail(frame.sequence)
+                return True
+            self._stream.extend(frame.payload[8:])
+            if len(self._stream) > self._expected[0]:
+                await self.fail(frame.sequence)
+                return True
+            await self.done(frame.sequence)
+            return True
+        if kind != MessageType.RESTORE_END:
+            return False
+        checksum = zlib.crc32(self._stream) & 0xFFFFFFFF
+        invalid_end = (
+            len(frame.payload) != 8
+            or struct.unpack("<I", frame.payload[:4])[0] != self.restore_session
+            or len(self._stream) != self._expected[0]
+            or checksum != self._expected[1]
+            or checksum != struct.unpack("<I", frame.payload[4:])[0]
+            or len(self._stream) < 20
+        )
+        if invalid_end:
+            await self.fail(frame.sequence, 8)
+            return True
+        magic, w, h, levels, _, x, y, z, kits, bitmap_size = struct.unpack("<4sHHBBhhhHH", self._stream[:20])
+        if magic != b"RSM1" or bitmap_size != (w * h * levels + 3) // 4 or bitmap_size > 512:
+            await self.fail(frame.sequence, 8)
+            return True
+        self.mirror = bytes(self._stream[20:20 + bitmap_size])
+        self.kits = min(self.kits, kits)
+        self.restored_state = json.loads(self._stream[20 + bitmap_size:])
+        self.pose.position = Position(x, y, z)
+        self.ready = True
+        await self.done(frame.sequence)
+        await self.send(MessageType.READY)
+        if self.auto_button:
+            async def press_later():
+                await asyncio.sleep(0.12)
+                await self.button()
+            self._tasks.append(asyncio.create_task(press_later()))
+        return True
 
     async def _handle(self, frame: Frame):
         kind = frame.message_type
@@ -228,51 +313,8 @@ class VirtualMega:
             if self._motion_task:
                 self._motion_task.cancel()
             await self.done(frame.sequence)
-        elif kind == MessageType.RESTORE_BEGIN:
-            self.started = self.ready = False
-            if len(frame.payload) != 12:
-                await self.fail(frame.sequence)
-                return
-            self.restore_session, size, crc = struct.unpack("<III", frame.payload)
-            self._expected = (size, crc)
-            self._stream.clear()
-            self._chunks = 0
-            await self.done(frame.sequence)
-        elif kind == MessageType.RESTORE_CHUNK:
-            self._chunks += 1
-            if self.restart_at_chunk == self._chunks:
-                self.restart_at_chunk = None
-                await self.reboot()
-                return
-            if len(frame.payload) < 8 or struct.unpack("<I", frame.payload[:4])[0] != self.restore_session or struct.unpack("<I", frame.payload[4:8])[0] != len(self._stream):
-                await self.fail(frame.sequence)
-                return
-            self._stream.extend(frame.payload[8:])
-            if len(self._stream) > self._expected[0]:
-                await self.fail(frame.sequence)
-                return
-            await self.done(frame.sequence)
-        elif kind == MessageType.RESTORE_END:
-            checksum = zlib.crc32(self._stream) & 0xFFFFFFFF
-            if len(frame.payload) != 8 or struct.unpack("<I", frame.payload[:4])[0] != self.restore_session or len(self._stream) != self._expected[0] or checksum != self._expected[1] or checksum != struct.unpack("<I", frame.payload[4:])[0] or len(self._stream) < 20:
-                await self.fail(frame.sequence, 8)
-                return
-            magic, w, h, levels, heading, x, y, z, kits, bitmap_size = struct.unpack("<4sHHBBhhhHH", self._stream[:20])
-            if magic != b"RSM1" or bitmap_size != (w * h * levels + 3) // 4 or bitmap_size > 512:
-                await self.fail(frame.sequence, 8)
-                return
-            self.mirror = bytes(self._stream[20:20 + bitmap_size])
-            self.kits = min(self.kits, kits)
-            self.restored_state = json.loads(self._stream[20 + bitmap_size:])
-            self.pose.position = Position(x, y, z)
-            self.ready = True
-            await self.done(frame.sequence)
-            await self.send(MessageType.READY)
-            if self.auto_button:
-                async def press_later():
-                    await asyncio.sleep(0.12)
-                    await self.button()
-                self._tasks.append(asyncio.create_task(press_later()))
+        elif await self._handle_restore(frame):
+            return
         elif kind == MessageType.CONFIG_SET:
             if len(frame.payload) != 2 or frame.payload[0] != 0 or frame.payload[1] > 3:
                 await self.fail(frame.sequence)
@@ -382,7 +424,11 @@ class VirtualMega:
                 wall = cell.walls[int(direction)]
                 distances.append((110 if wall == Wall.WALL else 500) + self.rng.randint(-3, 3))
             payload = struct.pack("<4hhhhBH", *distances, 0, 0, 0, int(cell.floor), 0)
-            payload += struct.pack("<BHBBBB", 3, 4096, int(self.pose.heading), int(self.started), int(not self._motion_task or self._motion_task.done()), 1)
+            stopped_flag = int(not self._motion_task or self._motion_task.done())
+            payload += struct.pack(
+                "<BHBBBB", 3, 4096, int(self.pose.heading), int(self.started), stopped_flag, 1
+            )
+            payload += struct.pack("<4H", 100, 100, 100, 300)
             await self.send(MessageType.TELEMETRY, payload)
             if time.monotonic() - self._last_pi > 1 and self.started:
                 self.started = False
@@ -392,11 +438,17 @@ class VirtualMega:
 
 
 def main():
-    parser = argparse.ArgumentParser(description="Protocol-compatible virtual Mega; use rescue simulate for a complete run")
+    parser = argparse.ArgumentParser(
+        description="Protocol-compatible virtual Mega; use rescue simulate for a complete run"
+    )
     parser.add_argument("--seed", type=int, default=1)
     arguments = parser.parse_args()
     field, start = generate_maze(seed=arguments.seed)
-    print(json.dumps({"seed": arguments.seed, "start": start.to_dict(), "tiles": len(field.cells), "levels": field.levels}))
+    summary = {
+        "seed": arguments.seed, "start": start.to_dict(),
+        "tiles": len(field.cells), "levels": field.levels,
+    }
+    print(json.dumps(summary))
 
 
 if __name__ == "__main__":

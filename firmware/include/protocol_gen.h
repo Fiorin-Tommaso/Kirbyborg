@@ -4,7 +4,7 @@
 #include <stddef.h>
 
 namespace rescue::protocol {
-constexpr uint8_t VERSION = 1;
+constexpr uint8_t VERSION = 2;
 constexpr size_t MAX_PACKET_SIZE = 192;
 constexpr size_t MAX_PAYLOAD_SIZE = 180;
 constexpr uint16_t ACK_TIMEOUT_MS = 250;

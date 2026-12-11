@@ -1,3 +1,4 @@
+"""Asynchronous serial link with COBS/CRC framing, ACK/retry, and Mega state restore."""
 from __future__ import annotations
 
 import asyncio
@@ -10,7 +11,10 @@ from collections import deque
 from typing import Protocol, Callable
 
 from .codec import Frame, FrameParser, encode_frame
-from .protocol_gen import ACK_TIMEOUT_S, HEARTBEAT_INTERVAL_S, HEARTBEAT_TIMEOUT_S, MAX_PAYLOAD_SIZE, MAX_RETRIES, MessageType
+from .protocol_gen import (
+    ACK_TIMEOUT_S, HEARTBEAT_INTERVAL_S, HEARTBEAT_TIMEOUT_S,
+    MAX_PAYLOAD_SIZE, MAX_RETRIES, MessageType,
+)
 
 
 class AsyncTransport(Protocol):
@@ -125,7 +129,8 @@ class SerialLink:
         await self.execute(MessageType.RESTORE_BEGIN, struct.pack("<III", session, len(snapshot), checksum))
         chunk_size = MAX_PAYLOAD_SIZE - 8
         for offset in range(0, len(snapshot), chunk_size):
-            await self.execute(MessageType.RESTORE_CHUNK, struct.pack("<II", session, offset) + snapshot[offset:offset + chunk_size])
+            chunk = struct.pack("<II", session, offset) + snapshot[offset:offset + chunk_size]
+            await self.execute(MessageType.RESTORE_CHUNK, chunk)
         await self.execute(MessageType.RESTORE_END, struct.pack("<II", session, checksum))
         await asyncio.wait_for(self._ready.wait(), 3)
 

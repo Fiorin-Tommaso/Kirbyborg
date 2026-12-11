@@ -1,3 +1,4 @@
+"""Smiley and cognitive-target victim detector with affine ellipse rectification."""
 from __future__ import annotations
 
 from dataclasses import dataclass
@@ -61,7 +62,8 @@ class VictimDetector:
         yy, xx = np.indices(gray.shape)
         dark[((xx - center[0]) ** 2 + (yy - center[1]) ** 2) > (radius * 0.82) ** 2] = 0
         count, labels, stats, centroids = cv2.connectedComponentsWithStats(dark)
-        pieces = [(i, stats[i], centroids[i]) for i in range(1, count) if stats[i, cv2.CC_STAT_AREA] > radius ** 2 * 0.002]
+        min_area = radius ** 2 * 0.002
+        pieces = [(i, stats[i], centroids[i]) for i in range(1, count) if stats[i, cv2.CC_STAT_AREA] > min_area]
         if len(pieces) != 3:
             return None
         mouth = max(pieces, key=lambda item: item[1][cv2.CC_STAT_AREA])
@@ -96,7 +98,14 @@ class VictimDetector:
         edge_y = (np.polyval(quadratic, -width * 0.4) + np.polyval(quadratic, width * 0.4)) / 2
         curvature = (center_y - edge_y) / radius
         health = "stable" if abs(curvature) < 0.05 else "unharmed" if curvature > 0 else "harmed"
-        confidence = 0.9
+        # A6-2: compute confidence from mouth bin coverage and curvature margin
+        # instead of returning a fixed 0.9 constant.
+        coverage = len(medians) / 12.0
+        if health != "stable":
+            margin = min(1.0, abs(abs(curvature) - 0.05) / 0.08)
+        else:
+            margin = max(0.0, 1.0 - abs(curvature) / 0.05)
+        confidence = round(max(0.5, min(0.99, 0.55 + 0.25 * coverage + 0.19 * margin)), 4)
         return Detection("smiley", health, confidence, center, radius)
 
     def detect(self, image, tof_distance_mm: float | None = None) -> list[Detection]:

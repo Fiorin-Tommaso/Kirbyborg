@@ -1,4 +1,4 @@
-# Protocollo seriale v1
+# Protocollo seriale v2
 
 La sorgente è `shared/protocol.yaml`; `shared/generate_protocol.py` genera identificatori C++/Python, layout Python e riconoscimento tipi C++. Il prefisso C++ `MSG_` evita la collisione con il registro AVR `PING`. Non editare a mano i file generati.
 
@@ -8,7 +8,7 @@ Prima del COBS:
 
 | Offset | Tipo | Campo |
 |---|---|---|
-| 0 | u8 | versione, 1 |
+| 0 | u8 | versione, 2 |
 | 1 | u8 | message ID |
 | 2 | u8 | flags, 0 oppure 1 (richiede ACK) |
 | 3 | u8 | sequenza |
@@ -38,9 +38,9 @@ Tutti i numeri multibyte sono little-endian. Le stringhe sono UTF-8 senza termin
 | 0A | CALIBRATE | u8: 0 gyro, 1 nero, 2 argento, 3 EEPROM |
 | 0B | CONFIG_SET | key u8, value u8; key 0 = heading 0–3 da fermo |
 | 0C | HEARTBEAT | vuoto |
-| 81 | BOOT | reset cause u8, firmware version u16 (low byte protocol=1, high byte minor=0), boot counter u32 |
+| 81 | BOOT | reset cause u8, firmware version u16 (low byte protocol=2, high byte minor=0), boot counter u32 |
 | 82 | BUTTON_PRESSED | vuoto |
-| 83 | TELEMETRY | 24 byte, tabella seguente |
+| 83 | TELEMETRY | 32 byte, tabella seguente |
 | 84 | EVENT | event u8, data u8 |
 | 85 | CMD_DONE | command sequence u8 |
 | 86 | CMD_FAIL | command sequence u8, reason u8 |
@@ -63,6 +63,7 @@ Tutti i numeri multibyte sono little-endian. Le stringhe sono UTF-8 senza termin
 | 21 | started u8 |
 | 22 | motori stopped u8 |
 | 23 | hardware confirmed u8 |
+| 24,26,28,30 | floor R/G/B/Clear grezzi APDS9960, u16 ciascuno |
 
 Eventi 1 tile_entered (data=floor), 2 ramp_up, 3 ramp_down, 4 stairs, 5 speedbump, 6 black_avoided, 7 blue_wait_done, 8 stall, 9 kit_released (data=count). Le features sono candidati da calibrare/validare sul campo. Per ramp_up/down, data=1 indica cambio livello confermato dalla stima di altezza calibrata; data=0 non cambia z.
 

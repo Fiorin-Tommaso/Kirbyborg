@@ -1,3 +1,4 @@
+"""COBS framing, CRC16-CCITT-FALSE verification, and incremental packet parser."""
 from __future__ import annotations
 
 from dataclasses import dataclass

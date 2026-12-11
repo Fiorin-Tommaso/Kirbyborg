@@ -78,3 +78,49 @@ La consegna include 53 PNG sintetici e `sim/vision-fixtures/manifest.json`, con 
 ## Registro di accettazione
 
 Per ogni prova registrare data, operatore, revisione software, cablaggio, condizioni, strumenti, campioni, errore massimo e decisione. Ripetere nero/blu, watchdog, fault e LoP dopo qualsiasi modifica elettrica o meccanica. Le caselle della checklist rimangono vuote finché non esistono misure fisiche verificabili.
+
+## Formula parametrica del riflesso nero (Rettifica 5)
+
+Il criterio regolamentare (§5.4.4, §5.5.1.b, pp. 23–24) è che il robot **non entri con più di metà della propria impronta** nella tile nera. Indicando:
+- $L_{\text{robot}}$: lunghezza totale del robot vista dall'alto [mm] (`TODO_ROBOT_FOOTPRINT_MM`)
+- $d_{\text{bordo}\to\text{sensore}}$: distanza longitudinale dal bordo anteriore del robot al sensore pavimento anteriore [mm] (`TODO`)
+- $v$: velocità di avanzamento reale a `maxPwm` [mm/s] (`speedMmPerSecond`)
+- $t_{\text{loop}}$: periodo di polling sensore pavimento [s] (`SENSOR_PERIOD_MS = 0.020`)
+- $t_{\text{integrazione}}$: tempo di integrazione APDS9960 [s] (`TODO`, misurato su registro/banco)
+- $t_{\text{latenza}}$: eventuale ritardo di isteresi/controllo (`CONTROL_PERIOD_MS = 0.010`)
+- $d_{\text{frenata}}$: spazio di arresto da velocità $v$ a fermo [mm] (`TODO`, misurato su pista)
+
+La penetrazione massima nella tile nera all'arresto è:
+
+$$d_{\text{ingresso}} = d_{\text{bordo}\to\text{sensore}} + v \cdot (t_{\text{loop}} + t_{\text{integrazione}} + t_{\text{latenza}}) + d_{\text{frenata}}$$
+
+**Condizione di accettazione fisica:** $d_{\text{ingresso}} < \frac{L_{\text{robot}}}{2}$ (con margine di sicurezza per tolleranze ±10% e slittamento).
+**Nota pre-run:** con `reverseSpeedMmPerSecond = 0` il controllo pre-gara `validate_for_hardware()` **blocca la partenza**; il fallback sicuro in emergenza resta arresto + evento `BlackAvoided`.
+
+## Tabelle di calibrazione da compilare in loco
+
+| Parametro | Valore misurato | Unità | Strumento / Note | Stato |
+|---|---|---|---|---|
+| Soglia `floorBlackClear` (APDS9960 Clear) | `TODO` | counts | Letture su tile nera vs normale | [ ] Da misurare |
+| Soglia `floorSilverClear` (APDS9960 Clear) | `TODO` | counts | Letture su tile argento vs normale | [ ] Da misurare |
+| Rapporti RGB blu (`floor` Blue) | `TODO` | R, G, B, Clear | Leggibili in telemetria v2 byte 24..31 | [ ] Da misurare |
+| Rapporti RGB rosso (`floor` Red) | `TODO` | R, G, B, Clear | Leggibili in telemetria v2 byte 24..31 | [ ] Da misurare |
+| Bias giroscopio (`gyroBias`) | `TODO` | deg/s | 150 campioni a robot fermo | [ ] Da misurare |
+| Velocità lineare reale (`speedMmPerSecond`) | `TODO` | mm/s | Media su 5 × 280 mm a `maxPwm` | [ ] Da misurare |
+| Velocità retromarcia (`reverseSpeedMmPerSecond` / `reverse_speed_mm_s`) | `TODO` | mm/s | Spazio posteriore libero verificato | [ ] Da misurare |
+| Tempo e spazio di frenata ($t_{\text{frenata}}, d_{\text{frenata}}$) | `TODO` | ms / mm | Arresto da `speedMmPerSecond` su pista | [ ] Da misurare |
+| Distanza reale di 1 tile (`TILE_MM`) | 280 ±10% | mm | Misura effettiva sul campo gara | [ ] Da verificare |
+| Pitch rampe reali (`rampPitchDegrees`) | `TODO` | gradi | Pendenza rampa campo gara (≤ 25°) | [ ] Da misurare |
+| Distanza sensore pavimento → bordo anteriore | `TODO` | mm | Metro / calibro sul telaio | [ ] Da misurare |
+
+## Validazione visione con vittime stampate reali
+
+1. Stampare smiley (harmed/stable/unharmed) e cognitive target in scala reale (4 cm e 5 cm) su carta opaca e fissarli su parete di prova a ~7 cm da terra.
+2. Acquisire almeno 30 foto reali da ogni camera montata sul robot (varie angolazioni, distanze 8–15 cm, luce ambiente e flash).
+3. Acquisire i 5 campioni colore (`black.png`, `red.png`, `yellow.png`, `green.png`, `blue.png`) e preparare `manifest.json` con le etichette reali (inclusi falsi positivi di muro vuoto / anelli identici adiacenti).
+4. Eseguire lo script di validazione:
+   ```sh
+   python tools/validate_vision_prints.py --dataset <cartella_foto> --swatches <cartella_colori>
+   ```
+5. Inserire i riferimenti LAB generati in `raspberry/config.yaml` (`vision.color_calibration`) e scegliere `confidence_threshold` che garantisca `fpr = 0` e massimo recall.
+
