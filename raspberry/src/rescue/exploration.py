@@ -1,3 +1,4 @@
+"""Dijkstra maze frontier planner and linear/floating tile wall-follower classifier."""
 from __future__ import annotations
 
 import heapq
@@ -7,8 +8,11 @@ from .world_map import Floor, Heading, Position, Wall, WorldMap
 
 
 class Planner:
-    def __init__(self, world: WorldMap, tile_seconds: float = 2.0, turn_seconds: float = 1.0,
-                 blue_revisit_cost: float = 12, dz_cost: float = 50, return_margin: float = 1.35, safety_seconds: float = 20):
+    def __init__(
+        self, world: WorldMap, tile_seconds: float = 2.0, turn_seconds: float = 1.0,
+        blue_revisit_cost: float = 12, dz_cost: float = 50,
+        return_margin: float = 1.35, safety_seconds: float = 20,
+    ):
         self.world = world
         self.tile_seconds, self.turn_seconds = tile_seconds, turn_seconds
         self.blue_revisit_cost, self.dz_cost = blue_revisit_cost, dz_cost
@@ -27,7 +31,10 @@ class Planner:
             cost += self.tile_seconds
         return cost
 
-    def routes(self, source: Position, heading: Heading | None = None, visited_only: bool = False, for_return: bool = False):
+    def routes(
+        self, source: Position, heading: Heading | None = None,
+        visited_only: bool = False, for_return: bool = False,
+    ):
         initial = (source, heading)
         order = itertools.count()
         queue = [(0.0, next(order), initial)]
@@ -43,7 +50,11 @@ class Planner:
             for new_heading, target in self.world.neighbors(position, not visited_only):
                 if visited_only and (position, int(new_heading)) not in self.world.traversed:
                     continue
-                quarters = 0 if direction is None else min((int(new_heading) - int(direction)) % 4, (int(direction) - int(new_heading)) % 4)
+                if direction is None:
+                    quarters = 0
+                else:
+                    diff = (int(new_heading) - int(direction)) % 4
+                    quarters = min(diff, 4 - diff)
                 candidate = cost + self.edge_cost(target, for_return) + quarters * self.turn_seconds
                 next_state = (target, new_heading)
                 if candidate < distance.get(next_state, float("inf")):
@@ -60,7 +71,10 @@ class Planner:
             paths[target] = (cost, list(reversed(path)))
         return paths
 
-    def shortest_path(self, source: Position, target: Position, heading: Heading | None = None, for_return: bool = False):
+    def shortest_path(
+        self, source: Position, target: Position,
+        heading: Heading | None = None, for_return: bool = False,
+    ):
         return self.routes(source, heading, visited_only=for_return, for_return=for_return).get(target)
 
     def return_reserve(self, position: Position, start: Position, heading: Heading | None = None) -> float:
@@ -101,7 +115,11 @@ class Planner:
             for direction, target in self.world.neighbors(source):
                 if (source, int(direction)) in self.world.traversed:
                     continue
-                turn = 0 if source_heading is None else min((int(direction) - int(source_heading)) % 4, (int(source_heading) - int(direction)) % 4)
+                if source_heading is None:
+                    turn = 0
+                else:
+                    diff = (int(direction) - int(source_heading)) % 4
+                    turn = min(diff, 4 - diff)
                 edge = self.edge_cost(target) + turn * self.turn_seconds
                 reserve = self.return_reserve(source, start, direction) + self.edge_cost(target, True)
                 if cost + edge + reserve < remaining:
@@ -133,7 +151,11 @@ class Planner:
                         target = self.world.destination(position, choice)
                         if cell.walls[int(choice)] == -1:
                             unresolved.add(position)
-                        if cell.walls[int(choice)] == 0 and self.world.contains(target) and self.world.cell(target).floor != Floor.BLACK:
+                        if (
+                            cell.walls[int(choice)] == 0
+                            and self.world.contains(target)
+                            and self.world.cell(target).floor != Floor.BLACK
+                        ):
                             chosen = (target, choice)
                             break
                     if chosen is None:
@@ -141,8 +163,14 @@ class Planner:
                     position, direction = chosen
         complete = not unresolved and all(
             all(wall != Wall.UNKNOWN for wall in cell.walls)
-            and all(self.world.cell(target).visited and (position, int(direction)) in self.world.traversed
-                    for direction, target in self.world.neighbors(position))
+            and all(
+                self.world.cell(target).visited
+                and (position, int(direction)) in self.world.traversed
+                for direction, target in self.world.neighbors(position)
+            )
             for position, cell in list(self.world.cells.items()) if cell.visited
         )
-        return {p: False if p in linear and complete else True if complete and c.visited else None for p, c in self.world.cells.items()}
+        return {
+            p: False if p in linear and complete else True if complete and c.visited else None
+            for p, c in self.world.cells.items()
+        }

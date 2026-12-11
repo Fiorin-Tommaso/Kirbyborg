@@ -1,3 +1,4 @@
+"""Append-only JSONL event logger with optional durable fsync."""
 from __future__ import annotations
 
 from datetime import datetime, timezone

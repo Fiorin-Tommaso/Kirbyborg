@@ -1,3 +1,4 @@
+"""Authoritative run state machine, monotonic game timer, and LoP snapshot stream."""
 from __future__ import annotations
 
 from enum import Enum
@@ -32,7 +33,10 @@ class RunState:
         self.last_boot_counter: int | None = None
         self.link_lost = False
         self.active_intent: dict | None = None
-        self.ledger: dict = {"victims": {}, "kits": {}, "blue": {}, "checkpoints": [], "bumps": [], "ramps": [], "stairs": [], "misidentifications": 0, "exit": False}
+        self.ledger: dict = {
+            "victims": {}, "kits": {}, "blue": {}, "checkpoints": [],
+            "bumps": [], "ramps": [], "stairs": [], "misidentifications": 0, "exit": False,
+        }
 
     @property
     def elapsed(self) -> float:
@@ -121,11 +125,15 @@ class RunState:
         self.save()
 
     def to_dict(self) -> dict:
-        return {"run_id": self.run_id, "phase": self.phase.value, "world": self.world.to_dict(), "pose": self.pose.to_dict(),
-                "start": self.start.to_dict(), "checkpoint": self.checkpoint.key(), "checkpoint_revision": self.checkpoint_revision,
-                "kits_remaining": self.kits_remaining, "lop_count": self.lop_count, "duration": self.duration,
-                "game_started_at": self.game_started_at, "elapsed_saved": self.elapsed, "last_boot_counter": self.last_boot_counter,
-                "ledger": self.ledger, "active_intent": self.active_intent}
+        return {
+            "run_id": self.run_id, "phase": self.phase.value, "world": self.world.to_dict(),
+            "pose": self.pose.to_dict(), "start": self.start.to_dict(),
+            "checkpoint": self.checkpoint.key(), "checkpoint_revision": self.checkpoint_revision,
+            "kits_remaining": self.kits_remaining, "lop_count": self.lop_count, "duration": self.duration,
+            "game_started_at": self.game_started_at, "elapsed_saved": self.elapsed,
+            "last_boot_counter": self.last_boot_counter, "ledger": self.ledger,
+            "active_intent": self.active_intent,
+        }
 
     def save(self) -> None:
         self.store.save(self.to_dict())
@@ -138,12 +146,19 @@ class RunState:
         data = store.load()
         if data is None:
             return None
-        result = cls(WorldMap.from_dict(data["world"]), Pose.from_dict(data["start"]), store, data["kits_remaining"], data["duration"])
+        result = cls(
+            WorldMap.from_dict(data["world"]), Pose.from_dict(data["start"]),
+            store, data["kits_remaining"], data["duration"],
+        )
         result.pose = Pose.from_dict(data["pose"])
         result.run_id = data["run_id"]
         result.phase = RunPhase(data["phase"])
         result.checkpoint = Position.parse(data["checkpoint"])
-        for name in ("checkpoint_revision", "lop_count", "game_started_at", "elapsed_saved", "last_boot_counter", "ledger", "active_intent"):
+        restored_fields = (
+            "checkpoint_revision", "lop_count", "game_started_at", "elapsed_saved",
+            "last_boot_counter", "ledger", "active_intent",
+        )
+        for name in restored_fields:
             setattr(result, name, data[name])
         # Re-anchor monotonic start after process/Pi reboot using persisted elapsed_saved.
         if result.game_started_at is not None:

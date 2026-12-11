@@ -1,3 +1,4 @@
+"""Victim identification light sequencing and rescue kit deployment orchestration."""
 from __future__ import annotations
 
 from .protocol_gen import MessageType
@@ -42,9 +43,19 @@ class Mission:
 
     async def rescue(self, identity: str, victim: Victim, distance_mm: float, floating: bool | None) -> bool:
         cell = self.run.world.cell(self.run.pose.position)
-        if self.run.phase != RunPhase.RUNNING or self.run.link_lost or victim.confidence < self.confidence or not 0 < distance_mm <= self.max_distance_mm:
+        invalid_state = (
+            self.run.phase != RunPhase.RUNNING
+            or self.run.link_lost
+            or victim.confidence < self.confidence
+            or not 0 < distance_mm <= self.max_distance_mm
+        )
+        if invalid_state:
             return False
-        if cell.floor in (Floor.BLACK, Floor.SILVER, Floor.BLUE, Floor.RED) or cell.ramp or cell.stairs or cell.speedbump or cell.obstacle:
+        blocked_cell = (
+            cell.floor in (Floor.BLACK, Floor.SILVER, Floor.BLUE, Floor.RED)
+            or cell.ramp or cell.stairs or cell.speedbump or cell.obstacle
+        )
+        if blocked_cell:
             return False
         # A2-7: threshold is calculated from the actual victim health (number of kits).
         # Old constant `7` was insufficient for harmed victims (needs ~10–12 s).
@@ -82,7 +93,11 @@ class Mission:
         return True
 
     async def exit(self) -> bool:
-        if self.run.pose.position != self.run.start.position or self.run.remaining < 5 or self.run.phase != RunPhase.RUNNING:
+        if (
+            self.run.pose.position != self.run.start.position
+            or self.run.remaining < 5
+            or self.run.phase != RunPhase.RUNNING
+        ):
             return False
         await self.action(MessageType.STOP)
         self.run.begin_intent({"action": "exit"})

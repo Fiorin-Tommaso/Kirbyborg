@@ -1,3 +1,4 @@
+"""Post-LoP wall matching, safe heading disambiguation, and ToF median filtering."""
 from __future__ import annotations
 
 from .world_map import Heading, Position, Wall, WorldMap

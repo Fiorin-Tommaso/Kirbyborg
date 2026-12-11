@@ -1,3 +1,4 @@
+"""USB and Picamera2 frame capture with three-frame temporal consistency filtering."""
 from __future__ import annotations
 
 import asyncio

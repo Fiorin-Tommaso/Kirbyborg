@@ -1,3 +1,4 @@
+"""RoboCupJunior Rescue Maze 2027 score estimation and award deduplication."""
 from __future__ import annotations
 
 from .run_state import RunState
@@ -76,8 +77,14 @@ class Scoring:
 
     def estimate(self, sbv_counts_revisited_tiles: bool = True) -> dict:
         ledger = self.run.ledger
-        victim_points = sum((10 if v["kind"] == "cognitive" else 5) * (3 if v["floating"] is True else 1) for v in ledger["victims"].values())
-        kits = sum(kit_points(ledger["victims"][key]["health"], value) for key, value in ledger["kits"].items())
+        victim_points = sum(
+            (10 if v["kind"] == "cognitive" else 5) * (3 if v["floating"] is True else 1)
+            for v in ledger["victims"].values()
+        )
+        kits = sum(
+            kit_points(ledger["victims"][key]["health"], value)
+            for key, value in ledger["kits"].items()
+        )
         svi = len(ledger["victims"])
         srd = sum(ledger["kits"].values())
         # A2-2: SBV = number of *distinct* blue tiles visited successfully at least once.
@@ -92,7 +99,14 @@ class Scoring:
         else:
             sbv = sum(visits == 1 for visits in ledger["blue"].values())
         ssn, srn = len(ledger["stairs"]), len(ledger["ramps"])
-        base = victim_points + kits + sum(blue_points(v) for v in ledger["blue"].values()) + len(ledger["checkpoints"]) * 10 + len(ledger["bumps"]) * 5 + (ssn + srn) * 10
+        base = (
+            victim_points
+            + kits
+            + sum(blue_points(v) for v in ledger["blue"].values())
+            + len(ledger["checkpoints"]) * 10
+            + len(ledger["bumps"]) * 5
+            + (ssn + srn) * 10
+        )
         reliability = max(0, svi * 10 + srd * 10 + sbv * 10 - self.run.lop_count * 15)
         exit_bonus = svi * 10 + sbv * 10 + ssn * 5 + srn * 5 if ledger["exit"] else 0
         return {"base": base, "reliability": reliability, "exit_bonus": exit_bonus,

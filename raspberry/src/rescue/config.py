@@ -1,3 +1,4 @@
+"""YAML configuration loader and pre-run hardware validation guards."""
 from __future__ import annotations
 
 from pathlib import Path

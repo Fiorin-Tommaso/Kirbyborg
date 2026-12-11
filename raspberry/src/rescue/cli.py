@@ -1,3 +1,4 @@
+"""Command-line entry point for simulation, calibration, run lifecycle, and log replay."""
 from __future__ import annotations
 
 import argparse
@@ -25,7 +26,10 @@ def create_run(config, directory, start=None):
     world = WorldMap(dimensions["max_w"], dimensions["max_h"], dimensions["max_levels"])
     start = start or Pose(Position(world.width // 2, world.height // 2, 0), Heading.NORTH)
     world.visit(start.position, Floor.NORMAL)
-    run = RunState(world, start, Persistence(directory), config["dispenser"]["capacity"], config["runtime"]["game_duration_s"])
+    run = RunState(
+        world, start, Persistence(directory),
+        config["dispenser"]["capacity"], config["runtime"]["game_duration_s"],
+    )
     run.save()
     return run
 
@@ -37,7 +41,8 @@ async def simulate(config, directory, seed=1, width=6, height=6, levels=1, scale
     run.arm()
     pi_transport, mega_transport = transport_pair()
     mega = VirtualMega(mega_transport, field, start, scale, seed, auto_button=True)
-    controller = Controller(run, SerialLink(pi_transport), config, EventLog(Path(directory) / "events.jsonl"), simulator=mega)
+    log = EventLog(Path(directory) / "events.jsonl")
+    controller = Controller(run, SerialLink(pi_transport), config, log, simulator=mega)
     virtual_task = asyncio.create_task(mega.run())
     try:
         await asyncio.wait_for(controller.run_loop(), 60)
@@ -46,8 +51,15 @@ async def simulate(config, directory, seed=1, width=6, height=6, levels=1, scale
         virtual_task.cancel()
         await asyncio.gather(virtual_task, return_exceptions=True)
         await mega_transport.close()
-    result = {"phase": run.phase.value, "visited": sum(c.visited for c in run.world.cells.values()), "black_avoided": mega.black_avoided,
-              "entered_black": mega.visited_black, "blue_waits_logical_s": mega.blue_waits, "score": Scoring(run).estimate(), "state_directory": str(directory)}
+    result = {
+        "phase": run.phase.value,
+        "visited": sum(c.visited for c in run.world.cells.values()),
+        "black_avoided": mega.black_avoided,
+        "entered_black": mega.visited_black,
+        "blue_waits_logical_s": mega.blue_waits,
+        "score": Scoring(run).estimate(),
+        "state_directory": str(directory),
+    }
     print(json.dumps(result, indent=2))
     return run, mega
 
@@ -117,13 +129,20 @@ def main(argv=None):
     replay.add_argument("log", type=Path)
     arguments = parser.parse_args(argv)
     config = load_config(arguments.config, arguments.command == "simulate")
-    directory = arguments.state_dir or (Path(config["runtime"]["state_directory"]) / (f"simulation-{arguments.seed}-{time.time_ns()}" if arguments.command == "simulate" else "current"))
+    sim_suffix = f"simulation-{arguments.seed}-{time.time_ns()}"
+    sub_dir = sim_suffix if arguments.command == "simulate" else "current"
+    directory = arguments.state_dir or (Path(config["runtime"]["state_directory"]) / sub_dir)
     if arguments.command == "simulate":
         if min(arguments.width, arguments.height, arguments.levels) <= 0 or arguments.time_scale <= 0:
             parser.error("Positive dimensions and time scale required")
         if Persistence(directory).load() is not None:
             parser.error("Simulation requires an unused state directory")
-        asyncio.run(simulate(config, directory, arguments.seed, arguments.width, arguments.height, arguments.levels, arguments.time_scale))
+        asyncio.run(
+            simulate(
+                config, directory, arguments.seed,
+                arguments.width, arguments.height, arguments.levels, arguments.time_scale,
+            )
+        )
     elif arguments.command == "replay":
         for record in EventLog(arguments.log).replay():
             print(json.dumps(record, ensure_ascii=False))
@@ -151,8 +170,13 @@ def main(argv=None):
             if run.phase in (RunPhase.RUNNING, RunPhase.LOP_WAIT, RunPhase.RESTORING):
                 parser.error("Stop the robot physically; end_run is only a pre/post-run laboratory command")
             run.end()
-        print(json.dumps({"run_id": run.run_id, "phase": run.phase.value, "elapsed_s": run.elapsed, "remaining_s": run.remaining,
-                          "pose": run.pose.to_dict(), "kits": run.kits_remaining, "lop_count": run.lop_count, "score": Scoring(run).estimate()}, indent=2))
+        summary = {
+            "run_id": run.run_id, "phase": run.phase.value,
+            "elapsed_s": run.elapsed, "remaining_s": run.remaining,
+            "pose": run.pose.to_dict(), "kits": run.kits_remaining,
+            "lop_count": run.lop_count, "score": Scoring(run).estimate(),
+        }
+        print(json.dumps(summary, indent=2))
 
 
 if __name__ == "__main__":

@@ -1,3 +1,4 @@
+"""Asynchronous Raspberry Pi mission controller, restore state machine, and exploration loop."""
 from __future__ import annotations
 
 import asyncio
@@ -21,7 +22,11 @@ class Controller:
         self.planner = Planner(run.world, runtime["seconds_per_tile"], runtime["seconds_per_turn"],
                                config["exploration"]["blue_revisit_cost"], config["exploration"]["dangerous_zone_cost"],
                                runtime["return_path_margin"], runtime["return_safety_s"])
-        self.mission = Mission(run, link, config["vision"]["confidence_threshold"], config["dispenser"]["sides"], config["safety"]["victim_max_distance_mm"], config=config)
+        self.mission = Mission(
+            run, link, config["vision"]["confidence_threshold"],
+            config["dispenser"]["sides"], config["safety"]["victim_max_distance_mm"],
+            config=config,
+        )
         self.cameras = cameras
         self.simulator = simulator
         self.telemetry = None
@@ -67,17 +72,20 @@ class Controller:
                         raise LinkLostError("Reconnect required; physical recovery remains mandatory")
                 else:
                     self._disconnect_since = None
-                if (
-                    not self.run.link_lost
-                    and self._restored
+                ready_to_disambiguate = (
+                    not self.run.link_lost and self._restored
                     and self.run.phase == RunPhase.RESTORING
                     and self.run.pose.heading is None
-                    and self._button_pending
-                    and self._disambiguate_candidates
-                ):
+                    and self._button_pending and self._disambiguate_candidates
+                )
+                if ready_to_disambiguate:
                     await asyncio.wait_for(self._disambiguate(), self.run.remaining)
                     continue
-                if self.run.link_lost or self.run.phase != RunPhase.RUNNING or not self._restored or self.run.pose.heading is None:
+                waiting_to_run = (
+                    self.run.link_lost or self.run.phase != RunPhase.RUNNING
+                    or not self._restored or self.run.pose.heading is None
+                )
+                if waiting_to_run:
                     await asyncio.sleep(0.02)
                     continue
                 if time.monotonic() - self._last_save >= self.config["runtime"]["periodic_save_s"]:
@@ -138,10 +146,15 @@ class Controller:
                 elif frame.message_type == MessageType.TELEMETRY and len(frame.payload) == 32:
                     self._telemetry_generation += 1
                     values = struct.unpack("<4hhhhBHBHBBBB4H", frame.payload)
-                    self.telemetry = {"tof": list(values[:4]), "yaw": values[4] / 100, "pitch": values[5] / 100, "roll": values[6] / 100,
-                                      "floor": Floor(values[7]), "current": values[8] / 1000, "valid": values[9], "free_ram": values[10],
-                                      "started": bool(values[12]), "stopped": bool(values[13]), "hardware": bool(values[14]),
-                                      "floor_rgbc": list(values[15:19]), "received": time.monotonic()}
+                    self.telemetry = {
+                        "tof": list(values[:4]), "yaw": values[4] / 100,
+                        "pitch": values[5] / 100, "roll": values[6] / 100,
+                        "floor": Floor(values[7]), "current": values[8] / 1000,
+                        "valid": values[9], "free_ram": values[10],
+                        "started": bool(values[12]), "stopped": bool(values[13]),
+                        "hardware": bool(values[14]), "floor_rgbc": list(values[15:19]),
+                        "received": time.monotonic(),
+                    }
                 elif frame.message_type == MessageType.BUTTON_PRESSED:
                     self._button_pending = True
                     if self._restored and self.run.pose.heading is not None:
@@ -234,21 +247,39 @@ class Controller:
             except (LinkLostError, OSError, RuntimeError, asyncio.TimeoutError, ValueError) as error:
                 self.log.write("restore_failed", error=str(error), durable=True)
 
+    def _filter_disambiguation_candidates(
+        self, candidates: set[Heading], checkpoint: Position,
+        relative: int, med_next: list[int] | None, wall_threshold: int,
+    ) -> set[Heading]:
+        """Keep candidate headings whose adjacent cell matches the observed walls."""
+        if med_next is None:
+            return set()
+        obs_next = observed_walls(med_next, wall_threshold)
+        surviving: set[Heading] = set()
+        for h in candidates:
+            h_moved = h.turn(relative)
+            target_h = self.run.world.destination(checkpoint, h_moved)
+            known = self.run.world.cell(target_h).walls
+            matches = all(
+                obs_next[s] == Wall.UNKNOWN
+                or known[(s + int(h_moved)) % 4] == Wall.UNKNOWN
+                or obs_next[s] == known[(s + int(h_moved)) % 4]
+                for s in range(4)
+            )
+            if matches:
+                surviving.add(h)
+        return surviving
+
     async def _disambiguate(self) -> None:
         """Execute post-button safe step-out/return disambiguation for ambiguous LoP heading."""
         candidates = set(self._disambiguate_candidates)
         checkpoint = self.run.checkpoint
-        safety = self.config.get("safety", {})
-        wall_threshold = int(safety.get("wall_threshold_mm", 200))
+        wall_threshold = int(self.config.get("safety", {}).get("wall_threshold_mm", 200))
         relative = safe_disambiguation(self.run.world, checkpoint, candidates)
         if relative is None:
             self._disambiguate_candidates.clear()
             self._button_pending = False
-            self.log.write(
-                "heading_disambiguation_unsafe",
-                candidates=sorted(int(c) for c in candidates),
-                durable=True,
-            )
+            self.log.write("heading_disambiguation_unsafe", candidates=sorted(int(c) for c in candidates), durable=True)
             return
         provisional = min(candidates, key=int)
         await self.link.execute(MessageType.CONFIG_SET, bytes([0, int(provisional)]))
@@ -256,61 +287,33 @@ class Controller:
             delta = -90 if relative == 3 else relative * 90
             await self.link.execute(MessageType.TURN, struct.pack("<h", delta), 8)
             await self.events.join()
-        moved_prov = provisional.turn(relative)
-        prov_target = self.run.world.destination(checkpoint, moved_prov)
+        prov_target = self.run.world.destination(checkpoint, provisional.turn(relative))
         self.target = None
-        await self.link.execute(
-            MessageType.MOVE_TILE,
-            struct.pack("<Bhhh", 1, prov_target.x, prov_target.y, prov_target.z),
-            20,
-        )
+        move_cmd = struct.pack("<Bhhh", 1, prov_target.x, prov_target.y, prov_target.z)
+        await self.link.execute(MessageType.MOVE_TILE, move_cmd, 20)
         await self.events.join()
         med_next = await self._collect_median_tof(5, 0.03)
-        surviving: set[Heading] = set()
-        if med_next is not None:
-            obs_next = observed_walls(med_next, wall_threshold)
-            for h in candidates:
-                h_moved = h.turn(relative)
-                target_h = self.run.world.destination(checkpoint, h_moved)
-                known = self.run.world.cell(target_h).walls
-                if all(
-                    obs_next[s] == Wall.UNKNOWN
-                    or known[(s + int(h_moved)) % 4] == Wall.UNKNOWN
-                    or obs_next[s] == known[(s + int(h_moved)) % 4]
-                    for s in range(4)
-                ):
-                    surviving.add(h)
+        surviving = self._filter_disambiguation_candidates(
+            candidates, checkpoint, relative, med_next, wall_threshold
+        )
         # Return along the exact reversed safe path back to the checkpoint.
         await self.link.execute(MessageType.TURN, struct.pack("<h", 180), 8)
         await self.events.join()
-        await self.link.execute(
-            MessageType.MOVE_TILE,
-            struct.pack("<Bhhh", 1, checkpoint.x, checkpoint.y, checkpoint.z),
-            20,
-        )
+        ret_cmd = struct.pack("<Bhhh", 1, checkpoint.x, checkpoint.y, checkpoint.z)
+        await self.link.execute(MessageType.MOVE_TILE, ret_cmd, 20)
         await self.events.join()
         self._disambiguate_candidates.clear()
         self._button_pending = False
         if len(surviving) == 1:
-            resolved_initial = next(iter(surviving))
-            final_heading = resolved_initial.turn(relative + 2)
+            final_heading = next(iter(surviving)).turn(relative + 2)
             await self.link.execute(MessageType.CONFIG_SET, bytes([0, int(final_heading)]))
             self.run.pose = Pose(checkpoint, final_heading)
             self.run.button()
             self._observation_after = time.monotonic()
             self._observation_generation = self._telemetry_generation + 2
-            self.log.write(
-                "heading_disambiguated",
-                position=checkpoint.key(),
-                heading=int(final_heading),
-                durable=True,
-            )
+            self.log.write("heading_disambiguated", position=checkpoint.key(), heading=int(final_heading), durable=True)
             return
-        self.log.write(
-            "heading_disambiguation_ambiguous",
-            surviving=sorted(int(c) for c in surviving),
-            durable=True,
-        )
+        self.log.write("heading_disambiguation_ambiguous", surviving=sorted(int(c) for c in surviving), durable=True)
 
     def _observe(self):
         if not self.telemetry or time.monotonic() - self.telemetry["received"] > 0.3:
@@ -384,7 +387,8 @@ class Controller:
                 detections.append((side, victim, 110))
         else:
             from .vision.detector import VictimDetector
-            detector = VictimDetector(self.config["vision"]["confidence_threshold"], self.config["vision"]["color_calibration"])
+            vision_cfg = self.config["vision"]
+            detector = VictimDetector(vision_cfg["confidence_threshold"], vision_cfg["color_calibration"])
             detections = []
             for camera in self.cameras:
                 # A6-1: ensure the ToF on the camera's side is fresh and valid before blinking.
@@ -397,44 +401,61 @@ class Controller:
                 for detection in await camera.detections(detector, distance):
                     side = str(int(self.run.pose.heading.turn(camera.side)))
                     dispenser_side = self.config["dispenser"]["camera_sides"][camera.side]
-                    victim = cell.victims.setdefault(side, Victim(detection.kind, detection.health, dispenser_side, detection.confidence))
+                    default_victim = Victim(
+                        detection.kind, detection.health, dispenser_side, detection.confidence
+                    )
+                    victim = cell.victims.setdefault(side, default_victim)
                     victim.side = dispenser_side
                     victim.confidence = detection.confidence
                     detections.append((side, victim, distance))
         for side, victim, distance in detections:
             await self.mission.rescue(f"{position.key()}:{side}", victim, distance, classification.get(position))
 
+    async def _select_next_path(self, position: Position):
+        """Return next path to frontier or return-to-start route, or None if unreachable."""
+        reserve = self.planner.return_reserve(position, self.run.start.position, self.run.pose.heading)
+        if self.run.remaining <= reserve:
+            self.returning = True
+        frontier = None if self.returning else self.planner.next_frontier(
+            position, self.run.start.position, self.run.remaining, self.run.pose.heading
+        )
+        if frontier:
+            return frontier
+        self.returning = True
+        route = self.planner.shortest_path(position, self.run.start.position, self.run.pose.heading, True)
+        if route is None:
+            # A4-3: visited-only path is blocked; try any known path as fallback.
+            route = self.planner.shortest_path(position, self.run.start.position, self.run.pose.heading, False)
+        if route is None:
+            self._return_fail_count += 1
+            self.log.write(
+                "return_impossible", position=position.key(),
+                attempt=self._return_fail_count, durable=True,
+            )
+            if self._return_fail_count >= 5:
+                self.log.write("return_aborted", position=position.key(), durable=True)
+                self.run.end()
+                return None
+            await asyncio.sleep(0.1)
+            return None
+        self._return_fail_count = 0
+        return route[1]
+
     async def _step(self):
-        if self._telemetry_generation < self._observation_generation or not self.telemetry or not self.telemetry["stopped"] or self.telemetry["received"] <= self._observation_after or time.monotonic() - self.telemetry["received"] > 0.3:
+        telemetry_ready = (
+            self._telemetry_generation >= self._observation_generation
+            and self.telemetry and self.telemetry["stopped"]
+            and self.telemetry["received"] > self._observation_after
+            and time.monotonic() - self.telemetry["received"] <= 0.3
+        )
+        if not telemetry_ready:
             await asyncio.sleep(0.03)
             return
         self._observe()
         await self._scan_victims()
-        position = self.run.pose.position
-        reserve = self.planner.return_reserve(position, self.run.start.position, self.run.pose.heading)
-        if self.run.remaining <= reserve:
-            self.returning = True
-        frontier = None if self.returning else self.planner.next_frontier(position, self.run.start.position, self.run.remaining, self.run.pose.heading)
-        if frontier:
-            path = frontier
-        else:
-            self.returning = True
-            route = self.planner.shortest_path(position, self.run.start.position, self.run.pose.heading, True)
-            if route is None:
-                # A4-3: visited-only path is blocked; try any known path as fallback.
-                route = self.planner.shortest_path(position, self.run.start.position, self.run.pose.heading, False)
-            if route is None:
-                # A4-3: no path exists at all — log critical and terminate after N retries.
-                self._return_fail_count += 1
-                self.log.write("return_impossible", position=position.key(), attempt=self._return_fail_count, durable=True)
-                if self._return_fail_count >= 5:
-                    self.log.write("return_aborted", position=position.key(), durable=True)
-                    self.run.end()
-                    return
-                await asyncio.sleep(0.1)
-                return
-            self._return_fail_count = 0
-            path = route[1]
+        path = await self._select_next_path(self.run.pose.position)
+        if path is None:
+            return
         if not path:
             await self.mission.exit()
             return
@@ -456,7 +477,8 @@ class Controller:
         self._move_features.clear()
         self.run.begin_intent({"action": "move", "target": target.key()})
         try:
-            await self.link.execute(MessageType.MOVE_TILE, struct.pack("<Bhhh", 1, target.x, target.y, target.z), 20)
+            cmd = struct.pack("<Bhhh", 1, target.x, target.y, target.z)
+            await self.link.execute(MessageType.MOVE_TILE, cmd, 20)
             await self.events.join()
         except RuntimeError:
             await self.events.join()

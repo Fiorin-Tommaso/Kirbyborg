@@ -1,3 +1,4 @@
+"""Multi-level 3D maze grid representation, wall observations, and safety bitmap encoding."""
 from __future__ import annotations
 
 from dataclasses import asdict, dataclass, field
@@ -156,7 +157,11 @@ class WorldMap:
             if cell.walls[int(heading)] != Wall.OPEN or not self.contains(target):
                 continue
             target_cell = self.cell(target)
-            if target_cell.floor != Floor.BLACK and not target_cell.obstacle and (include_unvisited or target_cell.visited):
+            if (
+                target_cell.floor != Floor.BLACK
+                and not target_cell.obstacle
+                and (include_unvisited or target_cell.visited)
+            ):
                 yield heading, target
 
     def visit(self, position: Position, floor: Floor) -> Cell:
@@ -182,7 +187,10 @@ class WorldMap:
         return {
             "width": self.width, "height": self.height, "levels": self.levels, "revision": self.revision,
             "cells": {p.key(): c.to_dict() for p, c in self.cells.items()},
-            "transitions": [{"source": p.key(), "heading": h, "target": t.key()} for (p, h), t in self.transitions.items()],
+            "transitions": [
+                {"source": p.key(), "heading": h, "target": t.key()}
+                for (p, h), t in self.transitions.items()
+            ],
             "traversed": [{"source": p.key(), "heading": h} for p, h in sorted(self.traversed)],
         }
 
@@ -205,8 +213,11 @@ class WorldMap:
             index = (p.z * self.height + p.y) * self.width + p.x
             value = 2 if cell.floor == Floor.BLACK else 3 if cell.floor == Floor.BLUE else 1 if cell.visited else 0
             bitmap[index // 4] |= value << (2 * (index % 4))
-        header = struct.pack("<4sHHBBhhhHH", b"RSM1", self.width, self.height, self.levels,
-                             255 if pose.heading is None else int(pose.heading), pose.position.x, pose.position.y, pose.position.z, kits, len(bitmap))
+        heading_byte = 255 if pose.heading is None else int(pose.heading)
+        header = struct.pack(
+            "<4sHHBBhhhHH", b"RSM1", self.width, self.height, self.levels,
+            heading_byte, pose.position.x, pose.position.y, pose.position.z, kits, len(bitmap),
+        )
         stream = header + bitmap + complete_state
         if len(stream) > 60000:
             raise ValueError("Restore exceeds configured stream limit")
