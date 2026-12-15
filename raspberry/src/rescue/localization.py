@@ -69,8 +69,30 @@ def safe_disambiguation(world: WorldMap, position: Position, candidates: set[Hea
     return None
 
 
-def observed_walls(tof: list[int], threshold_mm: int) -> list[int]:
-    return [Wall.UNKNOWN if distance <= 0 else Wall.WALL if distance < threshold_mm else Wall.OPEN for distance in tof]
+def wall_thresholds(config: dict) -> list[int]:
+    """Per-side wall thresholds [front, right, rear, left] in mm.
+
+    Derived from config["geometry"] with the same formulas as firmware/include/config.h:
+    a wall belongs to the current tile when it is nearer than the centred reading + half a tile.
+    Falls back to safety.wall_threshold_mm (int or list of four) when no geometry is given.
+    """
+    geometry = config.get("geometry")
+    if geometry:
+        tile = int(geometry["tile_mm"])
+        front = tile - int(geometry["front_tof_offset_mm"])
+        side = tile - int(geometry["side_tof_span_mm"]) // 2
+        return [front, side, front, side]
+    value = config.get("safety", {}).get("wall_threshold_mm", 200)
+    return [int(v) for v in value] if isinstance(value, (list, tuple)) else [int(value)] * 4
+
+
+def observed_walls(tof: list[int], threshold_mm) -> list[int]:
+    """Classify each side as WALL/OPEN, or UNKNOWN when the reading is missing (-1)."""
+    thresholds = list(threshold_mm) if isinstance(threshold_mm, (list, tuple)) else [threshold_mm] * len(tof)
+    return [
+        Wall.UNKNOWN if distance <= 0 else Wall.WALL if distance < limit else Wall.OPEN
+        for distance, limit in zip(tof, thresholds)
+    ]
 
 
 def median_tof(samples: list[list[int]]) -> list[int]:

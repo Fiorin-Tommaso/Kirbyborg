@@ -8,6 +8,9 @@
 #include "drivers/floor_classifier.h"
 #include "behaviors/blue_guard.h"
 #include "control/pid.h"
+#include "control/drive_mix.h"
+#include "control/imu_frame.h"
+#include "control/stall_detector.h"
 
 using namespace rescue::link;
 using rescue::protocol::MessageType;
@@ -102,7 +105,8 @@ void test_mirror_atomic_crc_and_black_guard() {
 void test_floor_hysteresis_and_classes() {
     rescue::config::Calibration c;
     using namespace rescue::drivers;
-    TEST_ASSERT_EQUAL(Floor::Black, classifyFloor({1, 1, 1, 1}, c));
+    TEST_ASSERT_EQUAL(Floor::Unknown, classifyFloor({1, 1, 1, 1}, c));   // dead sensor
+    TEST_ASSERT_EQUAL(Floor::Black, classifyFloor({30, 30, 30, 30}, c));
     TEST_ASSERT_EQUAL(Floor::Blue, classifyFloor({10, 10, 100, 200}, c));
     TEST_ASSERT_EQUAL(Floor::Red, classifyFloor({100, 10, 10, 200}, c));
     TEST_ASSERT_EQUAL(Floor::Silver, classifyFloor({300, 300, 300, 1800}, c));
@@ -136,6 +140,121 @@ void test_pid_angle_and_limits() {
     TEST_ASSERT_FLOAT_WITHIN(0.001, 0, pid.update(0, 0.01, 20));
 }
 
+void test_floor_fusion_two_sensors() {
+    using namespace rescue::drivers;
+    TEST_ASSERT_EQUAL(Floor::Black, fuseFloor(Floor::Black, true, Floor::Normal, true));
+    TEST_ASSERT_EQUAL(Floor::Black, fuseFloor(Floor::Normal, true, Floor::Black, true));
+    TEST_ASSERT_EQUAL(Floor::Normal, fuseFloor(Floor::Blue, true, Floor::Normal, true));
+    TEST_ASSERT_EQUAL(Floor::Blue, fuseFloor(Floor::Blue, true, Floor::Blue, true));
+    TEST_ASSERT_EQUAL(Floor::Normal, fuseFloor(Floor::Silver, true, Floor::Normal, true));
+    TEST_ASSERT_EQUAL(Floor::Red, fuseFloor(Floor::Red, true, Floor::Normal, true));
+    TEST_ASSERT_EQUAL(Floor::Blue, fuseFloor(Floor::Unknown, true, Floor::Blue, true));
+    TEST_ASSERT_EQUAL(Floor::Silver, fuseFloor(Floor::Normal, false, Floor::Silver, true));
+    TEST_ASSERT_EQUAL(Floor::Unknown, fuseFloor(Floor::Normal, false, Floor::Black, false));
+}
+
+void test_floor_calibration_helpers() {
+    rescue::config::Calibration c;
+    rescue::drivers::calibrateBlackFloor(c, 60, 90);
+    TEST_ASSERT_EQUAL_UINT16(100, c.floorBlackClear);
+    TEST_ASSERT_EQUAL_UINT16(20, c.floorMinimumClear);
+    rescue::drivers::calibrateSilverFloor(c, 2000, 1800);
+    TEST_ASSERT_EQUAL_UINT16(1620, c.floorSilverClear);
+    using rescue::drivers::Floor;
+    TEST_ASSERT_EQUAL(Floor::Black, rescue::drivers::classifyFloor({70, 70, 70, 80}, c));
+    TEST_ASSERT_EQUAL(Floor::Unknown, rescue::drivers::classifyFloor({5, 5, 5, 10}, c));
+}
+
+void test_imu_frame_mapping() {
+    using namespace rescue::control;
+    TEST_ASSERT_EQUAL_INT8(2, leftAxis(3, 1));    // z up, x forward -> y left
+    TEST_ASSERT_EQUAL_INT8(-2, leftAxis(3, -1));  // x backward -> y right, left = -y
+    TEST_ASSERT_EQUAL_INT8(-1, leftAxis(2, -3));  // board standing: y up, -z forward -> -x left
+    TEST_ASSERT_TRUE(validImuFrame(3, 1));
+    TEST_ASSERT_FALSE(validImuFrame(3, -3));
+    // Chip flat (z up, x forward): gyro +z is counter-clockwise -> negative clockwise yaw rate.
+    BodyVector g = toBody(3, 1, 0, 0, 10);
+    TEST_ASSERT_FLOAT_WITHIN(0.001, -10, yawRateClockwise(g));
+    // Nose up: accelerometer sees gravity partly on +forward.
+    BodyVector a = toBody(3, 1, 4.9f, 0, 8.5f);
+    TEST_ASSERT_FLOAT_WITHIN(0.001, 4.9f, a.forward);
+    TEST_ASSERT_FLOAT_WITHIN(0.001, 8.5f, a.up);
+    // Same robot with the chip mounted backwards (x pointing to the rear).
+    BodyVector back = toBody(3, -1, -4.9f, 0, 8.5f);
+    TEST_ASSERT_FLOAT_WITHIN(0.001, 4.9f, back.forward);
+    TEST_ASSERT_EQUAL_INT8(-3, dominantAxis(0.1f, 0.2f, -9.8f));
+}
+
+void test_drive_mix_signs() {
+    using namespace rescue::control;
+    WheelCommand cw = spin(50);
+    TEST_ASSERT_EQUAL_INT16(50, cw.left);
+    TEST_ASSERT_EQUAL_INT16(-50, cw.right);
+    WheelCommand steer = drive(100, 10);  // positive correction = clockwise
+    TEST_ASSERT_GREATER_THAN(steer.right, steer.left);
+    // Farther from the left wall -> steer counter-clockwise (negative correction).
+    TEST_ASSERT_TRUE(centeringCorrection(120, 40, 0.1f) < 0);
+    TEST_ASSERT_EQUAL_INT16(35, withDeadband(5, 35));
+    TEST_ASSERT_EQUAL_INT16(-35, withDeadband(-5, 35));
+    TEST_ASSERT_EQUAL_INT16(0, withDeadband(0, 35));
+    TEST_ASSERT_FLOAT_WITHIN(0.001, 90, nearestRightAngle(80));
+    TEST_ASSERT_FLOAT_WITHIN(0.001, -90, nearestRightAngle(-100));
+    TEST_ASSERT_FLOAT_WITHIN(0.001, 180, nearestRightAngle(170));
+    TEST_ASSERT_FLOAT_WITHIN(0.001, 0, nearestRightAngle(-20));
+}
+
+void test_front_align() {
+    using namespace rescue::control;
+    bool done = false;
+    WheelCommand ok = frontAlign(55, 57, 55, 30, 110, done);
+    TEST_ASSERT_TRUE(done);
+    TEST_ASSERT_EQUAL_INT16(0, ok.left);
+    // Left sensor farther: nose points right -> rotate counter-clockwise (left back, right fwd).
+    WheelCommand rot = frontAlign(90, 60, 75, 30, 110, done);
+    TEST_ASSERT_FALSE(done);
+    TEST_ASSERT_TRUE(rot.left < rot.right);
+    // Square but too far: both tracks forward.
+    WheelCommand fwd = frontAlign(100, 100, 55, 30, 110, done);
+    TEST_ASSERT_TRUE(fwd.left > 0 && fwd.right > 0);
+    // Square but too close: both tracks backward, at least the deadband.
+    WheelCommand back = frontAlign(40, 40, 55, 30, 110, done);
+    TEST_ASSERT_TRUE(back.left <= -30 && back.right <= -30);
+}
+
+void test_stall_detector() {
+    rescue::control::SoftwareStallDetector stall;
+    stall.reset(0, 500);
+    TEST_ASSERT_FALSE(stall.observeMove(0, 80, 500, true, 1000));
+    TEST_ASSERT_FALSE(stall.observeMove(500, 80, 498, true, 1000));
+    TEST_ASSERT_TRUE(stall.observeMove(1100, 80, 499, true, 1000));
+    stall.reset(2000, 500);
+    TEST_ASSERT_FALSE(stall.observeMove(2600, 80, 470, true, 1000));  // progress resets
+    TEST_ASSERT_FALSE(stall.observeMove(3000, 10, 470, true, 1000));  // pwm too low
+    stall.reset(4000, -1);  // MotionController::turn() resets the detector
+    TEST_ASSERT_FALSE(stall.observeTurn(4000, 80, 0.5f, true, 800));
+    TEST_ASSERT_TRUE(stall.observeTurn(4900, 80, 0.5f, true, 800));
+    TEST_ASSERT_FALSE(stall.observeTurn(5000, 80, 40.0f, true, 800));
+}
+
+void test_config_geometry_consistency() {
+    using namespace rescue::config;
+    // Obstacle stop must stay below the centring distance, or every wall stop would fail.
+    rescue::config::Calibration c;
+    TEST_ASSERT_TRUE(c.obstacleStopMm < FRONT_WALL_TARGET_MM);
+    TEST_ASSERT_TRUE(FRONT_WALL_TARGET_MM < FRONT_ALIGN_MAX_MM);
+    TEST_ASSERT_TRUE(FRONT_ALIGN_MAX_MM < FRONT_WALL_THRESHOLD_MM);
+    TEST_ASSERT_TRUE(SIDE_TOF_SPAN_MM < TILE_MM);
+    TEST_ASSERT_TRUE(rescue::control::validImuFrame(IMU_UP_AXIS, IMU_FORWARD_AXIS));
+    uint8_t tof = 0, floor = 0;
+    for (const auto& slot : TODO_SENSOR_CHANNEL_MAP) {
+        if (slot.kind == SensorKind::ToF) ++tof;
+        if (slot.kind == SensorKind::Floor) ++floor;
+        TEST_ASSERT_TRUE(slot.channel >= 0 && slot.channel <= 5);
+    }
+    TEST_ASSERT_EQUAL_UINT8(4, tof);
+    TEST_ASSERT_EQUAL_UINT8(2, floor);
+}
+
 int main(int, char**) {
     UNITY_BEGIN();
     RUN_TEST(test_crc_vector);
@@ -146,5 +265,12 @@ int main(int, char**) {
     RUN_TEST(test_floor_hysteresis_and_classes);
     RUN_TEST(test_blue_guard_stop_and_wraparound);
     RUN_TEST(test_pid_angle_and_limits);
+    RUN_TEST(test_floor_fusion_two_sensors);
+    RUN_TEST(test_floor_calibration_helpers);
+    RUN_TEST(test_imu_frame_mapping);
+    RUN_TEST(test_drive_mix_signs);
+    RUN_TEST(test_front_align);
+    RUN_TEST(test_stall_detector);
+    RUN_TEST(test_config_geometry_consistency);
     return UNITY_END();
 }

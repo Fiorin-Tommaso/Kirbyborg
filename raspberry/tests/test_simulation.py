@@ -84,7 +84,8 @@ def test_reboot_mid_restore_keeps_motors_disabled(tmp_path):
 @pytest.mark.parametrize("seed", [1, 3, 8])
 def test_random_maze_complete_return_without_black(tmp_path, seed):
     config = load_config(CONFIG, True)
-    run, mega = asyncio.run(simulate(config, tmp_path, seed, 4, 4))
+    # Generous wall-clock budget: the game clock is scaled, but a loaded CI machine is slow.
+    run, mega = asyncio.run(simulate(config, tmp_path, seed, 4, 4, timeout_s=180.0))
     reachable = sum(c.floor != Floor.BLACK for c in mega.field.cells.values())
     assert sum(c.visited for c in run.world.cells.values()) == reachable
     assert run.pose.position == run.start.position

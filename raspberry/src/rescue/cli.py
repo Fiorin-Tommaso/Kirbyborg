@@ -34,7 +34,7 @@ def create_run(config, directory, start=None):
     return run
 
 
-async def simulate(config, directory, seed=1, width=6, height=6, levels=1, scale=0.01):
+async def simulate(config, directory, seed=1, width=6, height=6, levels=1, scale=0.01, timeout_s=60.0):
     config["map"].update(max_w=width, max_h=height, max_levels=levels)
     field, start = generate_maze(width, height, seed, levels)
     run = create_run(config, directory, start)
@@ -45,7 +45,7 @@ async def simulate(config, directory, seed=1, width=6, height=6, levels=1, scale
     controller = Controller(run, SerialLink(pi_transport), config, log, simulator=mega)
     virtual_task = asyncio.create_task(mega.run())
     try:
-        await asyncio.wait_for(controller.run_loop(), 60)
+        await asyncio.wait_for(controller.run_loop(), timeout_s)
     finally:
         mega.running = False
         virtual_task.cancel()

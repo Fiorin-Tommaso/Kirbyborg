@@ -31,7 +31,8 @@ public:
     }
 
 private:
-    static constexpr uint32_t MAGIC = 0x52434A31UL;
+    // Bump when config::Calibration changes layout, so old EEPROM content is ignored.
+    static constexpr uint32_t MAGIC = 0x52434A32UL;
     struct Record {
         uint32_t magic;
         config::Calibration data;

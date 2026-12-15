@@ -12,7 +12,7 @@ Il Mega controlla PWM/DIR, sensori, PID, luce, dispenser e arresti locali. Il Pi
 
 `control/motion.h` implementa tile, svolta, retreat, attesa blu, timeout, PID e centraggio. L'odometria temporale deve essere calibrata; non sostituisce encoder. Pitch e accelerazione generano candidati rampa/scale/dosso, non misure assolute della geometria. `behaviors/blue_guard.h` preserva l'obbligo di sosta anche se una primitiva viene fermata; dopo boot su blu la sosta riparte da letture valide. La mancata lettura fresca arresta il movimento.
 
-SF e corrente sono controllati localmente. Il verso DIR e la polarità elettrica devono essere verificati sul carrier. D2 resta completamente fuori dal codice. Servo e LED sono macchine a stati non bloccanti. La calibrazione EEPROM ha magic e CRC16; il contatore boot occupa una regione separata.
+SF e corrente sono controllati localmente. Il verso DIR e la polarità elettrica devono essere verificati sul carrier. D2 (abilitazione driver, Mega D7) è tenuto basso all'avvio e alzato solo a driver configurato; il Mega lo riabbassa su fault o perdita del collegamento. Servo e LED sono macchine a stati non bloccanti. La calibrazione EEPROM ha magic e CRC16; il contatore boot occupa una regione separata.
 
 ### Raspberry Pi
 

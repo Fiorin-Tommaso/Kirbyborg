@@ -2,7 +2,7 @@
 
 Progetto Arduino Mega 2560 + Raspberry Pi per Rescue Maze: firmware cooperativo, protocollo COBS/CRC, mappa multilivello, esplorazione, persistenza LoP, scoring, visione OpenCV e simulazione sullo stesso collegamento binario.
 
-**Non caricare sul robot prima della verifica elettrica.** Lo schema `Schematic_Kirby_2026-11-13.pdf` conferma i pin motori (`M1PWM=12`, `M1DIR=10`, `M2PWM=9`, `M2DIR=8`), l'assenza di `M2FB` su U3 e l'IMU su canale mux 6 (`TODO_IMU_BUS_CHANNEL=6`). I restanti pin esterni alla PCB restano `-1` (`UNASSIGNED_PIN`), **D2 non è assegnato, letto o scritto**, e i flag modulari in `config.h` tengono disabilitati i sottosistemi non ancora confermati. Le soglie e la geometria di sviluppo non sono dati misurati sul robot.
+**Per montare il robot seguire [`docs/GUIDA_MONTAGGIO.md`](docs/GUIDA_MONTAGGIO.md)**: connettori dei sensori, fili da aggiungere alla PCB, motori, alimentazione con due batterie, ordine delle prove al banco e calibrazione. Tutti i pin sono assegnati (`docs/hardware/PINOUT.md` → `firmware/include/pins.h`). Il firmware di gara non muove il robot finché la calibrazione al banco (`calibration`, tasto `v`) non ha misurato le velocità.
 
 ## Struttura
 
@@ -45,11 +45,10 @@ La topologia casuale resta privata al Mega virtuale; il controller apprende muri
 
 ## Preparazione della run reale
 
-1. Risolvere `docs/OPEN_QUESTIONS.md`, verificare pinout e alimentazione separata del Pi.
-2. Misurare geometria, corrente, frenata, odometria, colori, direzioni motori, servo e posizioni delle camere.
-3. Aggiornare la tabella pin in `docs/hardware/PINOUT.md`, rigenerare `pins.h`; configurare e verificare `config.h` e `raspberry/config.yaml`.
-4. Compilare i firmware di banco tramite `python tools/run_bringup.py i2c_scan`, ecc. L'opzione `--upload` è esplicita e riservata al banco.
-5. Installare il firmware operativo, verificare il protocollo e chiudere la checklist.
+1. Montare e cablare seguendo `docs/GUIDA_MONTAGGIO.md` (sezioni 1–7).
+2. Prove al banco in ordine: `i2c_scan`, `sensor_test` (assi IMU), `motor_test`, `servo_test`, `led_test`, `calibration` (guida, sezione 8).
+3. Scrivere le misure della guida (sezione 9) in `firmware/include/config.h` e `raspberry/config.yaml`, compresi i percorsi `/dev/v4l/by-path` delle telecamere.
+4. Caricare il firmware operativo (`pio run -d firmware -e megaatmega2560 -t upload`) e chiudere `docs/PRE_GARA_CHECKLIST.md`.
 6. Preparare un nuovo stato, quindi armare all'istante effettivo di inizio gioco/calibrazione:
 
 ```sh
@@ -82,6 +81,7 @@ Il mirror Mega conserva 2 bit per cella, non il JSON completo in SRAM; tutto il 
 - [Report finale e matrice prontezza](docs/FINAL_REPORT.md)
 - [Audit report + Errata](docs/AUDIT_REPORT.md)
 - [Regole](docs/RULES_SUMMARY.md)
-- [Pinout e D2](docs/hardware/PINOUT.md)
+- [Guida di montaggio](docs/GUIDA_MONTAGGIO.md)
+- [Pinout](docs/hardware/PINOUT.md)
 - [Domande hardware](docs/OPEN_QUESTIONS.md)
 - [Crediti](Credits.md)

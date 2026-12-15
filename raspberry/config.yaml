@@ -1,11 +1,17 @@
+# Configurazione del robot Kirbyborg (Raspberry Pi). Vedi docs/GUIDA_MONTAGGIO.md.
+# Ogni valore che inizia con TODO_ blocca l'avvio in gara (validate_for_hardware) finché non è compilato.
 serial:
+  # Mega collegato via USB solo dati. Con un solo Arduino il nome è stabile; in alternativa
+  # usare /dev/serial/by-id/usb-Arduino...  (ls /dev/serial/by-id)
   port: /dev/ttyACM0
   baudrate: 115200
   reconnect_delay_s: 1.0
 map:
-  max_w: TODO_MAX_W
-  max_h: TODO_MAX_H
-  max_levels: TODO_MAX_LEVELS
+  # La mappa interna parte dal centro: 26x26 permette 13 tile in ogni direzione dalla partenza.
+  # Limite: max_w * max_h * max_levels <= 2048 (memoria del Mega per lo specchio di sicurezza).
+  max_w: 26
+  max_h: 26
+  max_levels: 3
   simulation_default: {width: 8, height: 8, levels: 2}
 runtime:
   game_duration_s: 480
@@ -14,8 +20,10 @@ runtime:
   return_path_margin: 1.35
   return_safety_s: 20.0
   exit_light_s: 5.0
-  seconds_per_tile: TODO_SECONDS_PER_TILE
-  seconds_per_turn: TODO_SECONDS_PER_TURN
+  # Stime prudenti per il calcolo del tempo di ritorno: aggiornarle dopo i primi giri di prova
+  # (tempo medio in secondi di un MOVE_TILE e di una rotazione da 90 gradi, letti da events.jsonl).
+  seconds_per_tile: 3.0
+  seconds_per_turn: 2.0
   simulation_seconds_per_tile: 1.0
   simulation_seconds_per_turn: 0.5
 safety:
@@ -26,31 +34,46 @@ safety:
   serial_latency_s: 0.3
   victim_max_distance_mm: 150
   unknown_heading_policy: auto
+  # Usato solo se manca la sezione geometry (soglie [avanti, destra, dietro, sinistra]).
   wall_threshold_mm: 200
   restore_wait_samples: 15
   restore_sample_interval_s: 0.04
   light_margin_ms: 200
-  reverse_speed_mm_s: 0
+# Stessi numeri di firmware/include/config.h: da qui il Pi calcola le soglie muro per lato.
+# Se cambiate le misure nel firmware, cambiatele anche qui.
+geometry:
+  tile_mm: 280
+  front_tof_offset_mm: 85
+  side_tof_span_mm: 150
 exploration:
   dangerous_zone_cost: 50.0
   blue_revisit_cost: 12.0
   floating_tile_priority: 3.0
   unverified_revisit_cost: 1.0
 vision:
-  cameras: TODO_CAMERA_CONFIG
+  # Due webcam USB laterali. side: 1 = destra, 3 = sinistra (relative al muso del robot).
+  # Usare i percorsi by-path (legati alla porta USB fisica, non all'ordine di avvio):
+  #   ls -l /dev/v4l/by-path/   -> copiare la voce "...-video-index0" di ciascuna camera.
+  cameras:
+    - {device: TODO_CAMERA_LEFT_BY_PATH, side: 3, backend: usb}
+    - {device: TODO_CAMERA_RIGHT_BY_PATH, side: 1, backend: usb}
   confidence_threshold: 0.75
-  color_calibration: TODO_COLOR_CALIBRATION
+  # null = soglie HSV predefinite. Per calibrare sul campo: valori LAB {red: [L,a,b], ...}.
+  color_calibration: null
   cognitive_center_fraction: 0.10
   cognitive_ring_midpoints: [0.10, 0.30, 0.50, 0.70, 0.90]
 dispenser:
-  capacity: TODO_KIT_CAPACITY
-  sides: TODO_DISPENSER_SIDES
-  camera_sides: TODO_CAMERA_DISPENSER_SIDE_MAPPING
+  # Deve coincidere con TODO_KIT_CAPACITY in firmware/include/config.h.
+  capacity: 12
+  # 0 = rilascio a sinistra, 1 = rilascio a destra (servo unico che ruota verso il lato).
+  sides: [0, 1]
+  # camera (lato relativo) -> lato di rilascio
+  camera_sides: {1: 1, 3: 0}
 hardware:
-  sensor_channel_map: TODO_SENSOR_CHANNEL_MAP
-  encoder_present: TODO_ENCODER_PRESENT
-  drive_geometry: TODO_DRIVE_GEOMETRY
-  wheel_diameter_mm: TODO_WHEEL_DIAMETER_MM
-  track_width_mm: TODO_TRACK_WIDTH_MM
-  robot_footprint_mm: TODO_ROBOT_FOOTPRINT_MM
-  pi_power_separate: TODO_PI_POWER_SEPARATE
+  sensor_channel_map: "CN1 ToF avanti-sx, CN2 ToF avanti-dx, CN3 ToF destro, CN4 ToF sinistro, CN5 colore sx, CN6 colore dx"
+  encoder_present: false
+  drive_geometry: tracks
+  wheel_diameter_mm: 0
+  track_width_mm: 0
+  robot_footprint_mm: 0
+  pi_power_separate: true

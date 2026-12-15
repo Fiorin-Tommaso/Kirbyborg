@@ -1,5 +1,7 @@
 # Consegna Fase B, stato reale, cosa manca e i 5 rischi gara
 
+> **Nota 2026-12-15:** questo documento descrive lo stato di `audit/finalize`. Sul branch `final` cablaggio, D2 e sensori sono decisi: vedi [`GUIDA_MONTAGGIO.md`](GUIDA_MONTAGGIO.md) e l'aggiornamento in testa a [`FINAL_REPORT.md`](FINAL_REPORT.md).
+
 **Data:** 2026-12-11  
 **Branch:** `audit/finalize`  
 **Documenti collegati:** [`FINAL_REPORT.md`](FINAL_REPORT.md) · [`AUDIT_REPORT.md`](AUDIT_REPORT.md) · [`TESTING.md`](TESTING.md) · [`RULES_CHECK.md`](RULES_CHECK.md) · [`OPEN_QUESTIONS.md`](OPEN_QUESTIONS.md)

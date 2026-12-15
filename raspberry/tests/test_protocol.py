@@ -61,7 +61,7 @@ def test_generated_protocol_matches_specification():
     assert generator.generate_python(specification) == (root / "raspberry" / "src" / "rescue" / "protocol_gen.py").read_text(encoding="utf-8")
 
 
-def test_pin_generator_requires_verified_rows_and_never_assigns_d2():
+def test_pin_generator_requires_verified_or_decided_rows():
     import importlib.util
     from pathlib import Path
     root = Path(__file__).resolve().parents[2]
@@ -72,10 +72,12 @@ def test_pin_generator_requires_verified_rows_and_never_assigns_d2():
     assert generator.generate(source) == (root / "firmware" / "include" / "pins.h").read_text(encoding="utf-8")
     assert "TODO_PIN_TEST = 44;" in generator.generate("| fixture | synthetic | `TODO_PIN_TEST = 44` | test only | certo |")
     assert "TODO_PIN_TEST = UNASSIGNED_PIN;" in generator.generate("TODO_PIN_TEST")
+    assert "TODO_PIN_MOTOR_D2 = 7;" in generator.generate(
+        "| D2 | U3 | `TODO_PIN_MOTOR_D2 = 7` | hand wired | decisione |")
     for invalid in [
         "| fixture | synthetic | `TODO_PIN_TEST = 44` | test only | TODO |",
         "| fixture | synthetic | `TODO_PIN_TEST = 70` | test only | certo |",
-        "TODO_PIN_D2",
+        "| fixture | synthetic | `TODO_PIN_TEST = 44` | test only | forse |",
     ]:
         with pytest.raises(ValueError):
             generator.generate(invalid)

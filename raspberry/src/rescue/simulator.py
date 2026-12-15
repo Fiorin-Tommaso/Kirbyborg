@@ -126,10 +126,15 @@ def generate_maze(width: int = 6, height: int = 6, seed: int = 1, levels: int = 
     return world, Pose(start, Heading.NORTH)
 
 
+# Telemetry status_flags of a ready Mega: hardware on, motion calibrated, IMU ok, 6 sensors.
+STATUS_VIRTUAL_READY = 0x01 | 0x02 | 0x04 | 0x10
+
+
 class VirtualMega:
     def __init__(
         self, transport, field: WorldMap, pose: Pose,
         time_scale: float = 0.01, seed: int = 1, auto_button: bool = False,
+        rear_tof: bool = False,
     ):
         self.transport, self.field = transport, field
         self.pose = Pose.from_dict(pose.to_dict())
@@ -138,6 +143,8 @@ class VirtualMega:
         self.time_scale = time_scale
         self.rng = random.Random(seed)
         self.auto_button = auto_button
+        # The real robot has no rear ToF: by default the virtual one reports -1 behind.
+        self.rear_tof = rear_tof
         self.boot_counter = 1
         self.ready = False
         self.started = False
@@ -422,11 +429,15 @@ class VirtualMega:
             for relative in range(4):
                 direction = self.pose.heading.turn(relative)
                 wall = cell.walls[int(direction)]
+                if relative == 2 and not self.rear_tof:
+                    distances.append(-1)
+                    continue
                 distances.append((110 if wall == Wall.WALL else 500) + self.rng.randint(-3, 3))
             payload = struct.pack("<4hhhhBH", *distances, 0, 0, 0, int(cell.floor), 0)
             stopped_flag = int(not self._motion_task or self._motion_task.done())
             payload += struct.pack(
-                "<BHBBBB", 3, 4096, int(self.pose.heading), int(self.started), stopped_flag, 1
+                "<BHBBBB", 3, 4096, int(self.pose.heading), int(self.started), stopped_flag,
+                STATUS_VIRTUAL_READY,
             )
             payload += struct.pack("<4H", 100, 100, 100, 300)
             await self.send(MessageType.TELEMETRY, payload)

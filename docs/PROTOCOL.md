@@ -62,7 +62,7 @@ Tutti i numeri multibyte sono little-endian. Le stringhe sono UTF-8 senza termin
 | 20 | heading u8: N0 E1 S2 W3, 255 ignoto |
 | 21 | started u8 |
 | 22 | motori stopped u8 |
-| 23 | hardware confirmed u8 |
+| 23 | status_flags u8: bit0 flag hardware attivi, bit1 movimento calibrato (velocità misurate), bit2 IMU con assi plausibili, bit3 calibrazione gyro in corso, bit4 tutti e 6 i sensori del mux presenti. Il Pi non comanda movimenti finché bit1 e bit2 non sono a 1 e bit3 a 0 |
 | 24,26,28,30 | floor R/G/B/Clear grezzi APDS9960, u16 ciascuno |
 
 Eventi 1 tile_entered (data=floor), 2 ramp_up, 3 ramp_down, 4 stairs, 5 speedbump, 6 black_avoided, 7 blue_wait_done, 8 stall, 9 kit_released (data=count). Le features sono candidati da calibrare/validare sul campo. Per ramp_up/down, data=1 indica cambio livello confermato dalla stima di altezza calibrata; data=0 non cambia z.

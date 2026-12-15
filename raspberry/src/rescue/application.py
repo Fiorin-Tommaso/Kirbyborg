@@ -6,7 +6,7 @@ import struct
 import time
 
 from .exploration import Planner
-from .localization import heading_candidates, median_tof, observed_walls, safe_disambiguation
+from .localization import heading_candidates, median_tof, observed_walls, safe_disambiguation, wall_thresholds
 from .logging import EventLog
 from .mission import Mission
 from .protocol_gen import MessageType, PROTOCOL_VERSION
@@ -48,6 +48,9 @@ class Controller:
         self._disconnect_since = None
         self._return_fail_count = 0
         self._disambiguate_candidates: set[Heading] = set()
+        self._wall_thresholds = wall_thresholds(config)
+        self._detector = None
+        self._mega_wait_logged = None
         link.on(None, self.events.put_nowait)
 
     async def run_loop(self):
@@ -85,7 +88,7 @@ class Controller:
                     self.run.link_lost or self.run.phase != RunPhase.RUNNING
                     or not self._restored or self.run.pose.heading is None
                 )
-                if waiting_to_run:
+                if waiting_to_run or not self._mega_ready():
                     await asyncio.sleep(0.02)
                     continue
                 if time.monotonic() - self._last_save >= self.config["runtime"]["periodic_save_s"]:
@@ -113,6 +116,24 @@ class Controller:
             for camera in self.cameras:
                 camera.close()
             self.log.write("controller_stopped", phase=self.run.phase.value, durable=True)
+
+    def _mega_ready(self) -> bool:
+        """True when the Mega can accept motion: gyro calibrated, speeds measured, IMU axes ok."""
+        telemetry = self.telemetry
+        if not telemetry:
+            return False
+        status = telemetry.get("status", 0)
+        reason = None
+        if status & 0x08:
+            reason = "gyro_calibrating"
+        elif not status & 0x02:
+            reason = "mega_motion_not_calibrated"
+        elif not status & 0x04:
+            reason = "mega_imu_axes_wrong"
+        if reason and reason != self._mega_wait_logged:
+            self.log.write("waiting_for_mega", reason=reason, durable=True)
+        self._mega_wait_logged = reason
+        return reason is None
 
     async def _event_loop(self):
         while not self.finished:
@@ -152,7 +173,10 @@ class Controller:
                         "floor": Floor(values[7]), "current": values[8] / 1000,
                         "valid": values[9], "free_ram": values[10],
                         "started": bool(values[12]), "stopped": bool(values[13]),
-                        "hardware": bool(values[14]), "floor_rgbc": list(values[15:19]),
+                        "status": values[14], "hardware": bool(values[14] & 0x01),
+                        "motion_calibrated": bool(values[14] & 0x02), "imu_ok": bool(values[14] & 0x04),
+                        "calibrating": bool(values[14] & 0x08), "sensors_ok": bool(values[14] & 0x10),
+                        "floor_rgbc": list(values[15:19]),
                         "received": time.monotonic(),
                     }
                 elif frame.message_type == MessageType.BUTTON_PRESSED:
@@ -196,7 +220,7 @@ class Controller:
                     return
                 self.run.restore_ready()
                 safety = self.config.get("safety", {})
-                wall_threshold = int(safety.get("wall_threshold_mm", 200))
+                wall_threshold = self._wall_thresholds
                 wait_samples = int(safety.get("restore_wait_samples", 15))
                 sample_interval = float(safety.get("restore_sample_interval_s", 0.04))
                 policy = safety.get("unknown_heading_policy", "auto")
@@ -249,7 +273,7 @@ class Controller:
 
     def _filter_disambiguation_candidates(
         self, candidates: set[Heading], checkpoint: Position,
-        relative: int, med_next: list[int] | None, wall_threshold: int,
+        relative: int, med_next: list[int] | None, wall_threshold: list[int] | int,
     ) -> set[Heading]:
         """Keep candidate headings whose adjacent cell matches the observed walls."""
         if med_next is None:
@@ -274,7 +298,7 @@ class Controller:
         """Execute post-button safe step-out/return disambiguation for ambiguous LoP heading."""
         candidates = set(self._disambiguate_candidates)
         checkpoint = self.run.checkpoint
-        wall_threshold = int(self.config.get("safety", {}).get("wall_threshold_mm", 200))
+        wall_threshold = self._wall_thresholds
         relative = safe_disambiguation(self.run.world, checkpoint, candidates)
         if relative is None:
             self._disambiguate_candidates.clear()
@@ -321,7 +345,7 @@ class Controller:
         if self.telemetry["valid"] & 3 != 3:
             return
         position, heading = self.run.pose.position, self.run.pose.heading
-        wall_threshold = int(self.config.get("safety", {}).get("wall_threshold_mm", 200))
+        wall_threshold = self._wall_thresholds
         self.log.write("observation", position=position.key(), heading=int(heading), tof=self.telemetry["tof"])
         for relative, wall in enumerate(observed_walls(self.telemetry["tof"], wall_threshold)):
             if wall != Wall.UNKNOWN:
@@ -386,9 +410,11 @@ class Controller:
                 victim.side = self.config["dispenser"]["camera_sides"][relative]
                 detections.append((side, victim, 110))
         else:
-            from .vision.detector import VictimDetector
-            vision_cfg = self.config["vision"]
-            detector = VictimDetector(vision_cfg["confidence_threshold"], vision_cfg["color_calibration"])
+            if self._detector is None:
+                from .vision.detector import VictimDetector
+                vision_cfg = self.config["vision"]
+                self._detector = VictimDetector(vision_cfg["confidence_threshold"], vision_cfg["color_calibration"])
+            detector = self._detector
             detections = []
             for camera in self.cameras:
                 # A6-1: ensure the ToF on the camera's side is fresh and valid before blinking.
@@ -462,7 +488,10 @@ class Controller:
         direction, target = path[0]
         quarters = (int(direction) - int(self.run.pose.heading)) % 4
         if quarters:
-            delta = -90 if quarters == 3 else quarters * 90
+            # A U-turn is done as two 90 deg turns with a stop in between: the wall that was in
+            # front passes in front of a side camera and gets scanned for victims.
+            delta = -90 if quarters == 3 else 90
+            direction = self.run.pose.heading.turn(delta // 90)
             self.run.begin_intent({"action": "turn", "degrees": delta})
             await self.link.execute(MessageType.TURN, struct.pack("<h", delta), 8)
             await self.events.join()

@@ -2,43 +2,37 @@
 
 ## Condizioni obbligatorie
 
-Queste prove sono esclusivamente pre-run, con supervisione e alimentazione motori scollegabile. Non modificare codice, EEPROM o configurazione durante la scoring run. Non assegnare né pilotare D2: il cablaggio resta in attesa di istruzioni esplicite.
+Queste prove sono solo pre-run, con supervisione e batteria motori scollegabile. Non modificare codice, EEPROM o configurazione durante la scoring run. La procedura passo passo per chi monta il robot è in [`../GUIDA_MONTAGGIO.md`](../GUIDA_MONTAGGIO.md), sezione 8: questo file ne è il riferimento tecnico.
 
-I due schemi Kirby mancano. `pins.h` contiene placeholder `-1`; `HARDWARE_CONFIRMED`, `TODO_SENSOR_MAP_CONFIRMED`, `TODO_GEOMETRY_CALIBRATED` e `TODO_RAMP_CALIBRATED` restano falsi. I numeri iniziali in `Calibration` sono valori di sviluppo, non misure. Il flag hardware non sostituisce la verifica degli schemi.
-
-1. Ricostruire i collegamenti usando `PINOUT.md`, schemi, continuità e datasheet dei moduli effettivi.
-2. Verificare tensioni, masse, pull-up, level shifting e linea Pi separata.
-3. Registrare la tabella pin e i canali sensore realmente verificati; rigenerare `shared/generate_pins.py`.
-4. Verificare pin PWM compatibili, verso motori, protezioni SF/corrente e stop elettrico. Lasciare D2 invariato.
-5. Abilitare soltanto i percorsi verificati, a motori inizialmente scollegati.
+Pin, connettori e cablaggio sono decisi (vedi [`PINOUT.md`](PINOUT.md)). I valori iniziali in `config::Calibration` sono stime: il firmware di gara **rifiuta ogni movimento** finché la calibrazione `v` non ha misurato le velocità (`motionCalibrated`, bit1 di `status_flags` in telemetria).
 
 ## Firmware di banco separati
 
-Dalla radice del progetto, con PlatformIO installato:
+Dalla radice del progetto, con PlatformIO installato (`--upload --port <porta>` per caricare, `--monitor` per leggere):
 
 ```sh
-python tools/run_bringup.py i2c_scan
-python tools/run_bringup.py sensor_test
-python tools/run_bringup.py motor_test
-python tools/run_bringup.py servo_test
-python tools/run_bringup.py led_test
-python tools/run_bringup.py calibration
+python tools/i2c_scan/run.py --upload --monitor --port COM5 --log-dir logs
+python tools/run_bringup.py sensor_test --upload --port COM5
+python tools/run_bringup.py motor_test --upload --port COM5
+python tools/run_bringup.py servo_test --upload --port COM5
+python tools/run_bringup.py led_test --upload --port COM5
+python tools/run_bringup.py calibration --upload --port COM5
 ```
 
-Sono compilazioni, non caricamenti automatici. Solo dopo verifica elettrica, sul banco, `--upload` richiede esplicitamente il caricamento. Il firmware operativo usa `main.cpp`; i sei ambienti di banco usano `bringup.cpp` e stampano testo sulla seriale. Non usare contemporaneamente il controller binario Pi e un firmware di banco.
+Il firmware operativo usa `main.cpp`; i sei ambienti di banco usano `bringup.cpp` e stampano testo sulla seriale. Non usare contemporaneamente il controller binario Pi e un firmware di banco. In ogni ambiente `x` ferma tutto.
 
-| Ambiente | Azione | Verifica richiesta |
+| Ambiente | Comandi | Verifica |
 |---|---|---|
-| i2c_scan | Scan cooperativo degli otto canali; `r` ripete | Indirizzi reali, nessun dispositivo duplicato contemporaneamente collegato |
-| sensor_test | Letture ToF, yaw/pitch, floor/Clear e corrente | Orientamenti 0 avanti, 1 destra, 2 dietro, 3 sinistra; offset e freschezza |
-| motor_test | Pulsante: PWM di banco basso per 600 ms; `x` arresta | Ruote sollevate; verso, PWM/DIR, corrente, SF, stop |
-| servo_test | Pulsante: un rilascio lato 0; `x` annulla | Nessun inceppamento, kit visibile e vicino al bersaglio |
-| led_test | Pulsante: blink per 5 s; `x` spegne | Una luce dedicata, 500 ms ON/500 ms OFF |
-| calibration | `g` gyro, `b` nero, `s` argento, `w` salva EEPROM | Campioni validi e robot immobile; `x` arresta gli attuatori |
+| i2c_scan | `r` ripete a 100 kHz, `h` a 400 kHz | `tools/i2c_scan/run.py --analyze-log` confronta con il cablaggio atteso e stampa la mappa canali |
+| sensor_test | `a` asse SU (robot in piano), `n` asse AVANTI (muso alzato) | ToF frontali/laterali, entrambi i sensori colore, yaw/pitch/roll, `up_g`, maschera sensori, corrente |
+| motor_test | `1`/`2` sinistro avanti/indietro, `3`/`4` destro, `f`/`b` entrambi | Cingoli sollevati; verso, M1=sinistro, SF, corrente |
+| servo_test | `l` rilascio sinistra, `r` rilascio destra | Un kit per ciclo, lato corretto |
+| led_test | `l` lampeggio 5 s, `c` fisso 5 s | Luce ben visibile |
+| calibration | `g` gyro, `t` PWM minimo rotazione + verifica segno, `v` velocità avanti/indietro con ToF frontale, `b` nero, `s` argento, `w` salva | Stampa la calibrazione corrente dopo ogni comando |
 
-I comandi di calibrazione sul banco vanno eseguiti solo dopo aver verificato che le letture siano valide. Il firmware operativo rifiuta gyro senza IMU valida e campioni pavimento non freschi. La calibrazione gyro raccoglie 150 campioni: attendere il completamento prima di salvare.
+Il firmware operativo ricalibra il gyro a ogni accensione (circa 3 s, robot fermo; se il robot si muove la raccolta riparte) e rifiuta i movimenti con `BUSY` finché non ha finito. La calibrazione nero/argento usa **entrambi** i sensori colore: soglia nero = massimo dei due Clear + 10; soglia "sensore cieco" = un terzo del minimo; soglia argento = 90% del minimo.
 
-Il dispenser implementato serve soltanto il lato 0. Un dispenser bilaterale, un secondo feedback motore o encoder richiedono dati reali e relativo backend, non soltanto un flag impostato a vero.
+Il dispenser è bilaterale (servo unico, 30° sinistra / 150° destra). Encoder assenti: odometria da velocità calibrata, corretta da muri laterali e muro frontale.
 
 ## Grandezze da misurare
 
@@ -95,7 +89,7 @@ La penetrazione massima nella tile nera all'arresto è:
 $$d_{\text{ingresso}} = d_{\text{bordo}\to\text{sensore}} + v \cdot (t_{\text{loop}} + t_{\text{integrazione}} + t_{\text{latenza}}) + d_{\text{frenata}}$$
 
 **Condizione di accettazione fisica:** $d_{\text{ingresso}} < \frac{L_{\text{robot}}}{2}$ (con margine di sicurezza per tolleranze ±10% e slittamento).
-**Nota pre-run:** con `reverseSpeedMmPerSecond = 0` il controllo pre-gara `validate_for_hardware()` **blocca la partenza**; il fallback sicuro in emergenza resta arresto + evento `BlackAvoided`.
+**Nota pre-run:** senza `reverseSpeedMmPerSecond` misurato (calibrazione `v`) il Mega non dichiara `motionCalibrated` e il Pi non avvia movimenti. Senza ToF posteriore, la retromarcia dopo una nera dura `(distanza percorsa + blackBrakeMarginMm) / reverseSpeedMmPerSecond`.
 
 ## Tabelle di calibrazione da compilare in loco
 

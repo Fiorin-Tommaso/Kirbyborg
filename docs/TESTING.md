@@ -1,5 +1,35 @@
 # Test, risultati, copertura e limiti
 
+## Stato sul branch `final` (2026-12-15)
+
+Ambiente: Windows x64, Python 3.13.1, PlatformIO con toolchain AVR scaricata, zig 0.x (`pip install ziglang`) come compilatore C++17 per i test nativi.
+
+| Verifica | Comando | Risultato |
+|---|---|---|
+| Firmware di gara | `pio run -d firmware -e megaatmega2560` | **SUCCESS**: RAM 4259/8192 B (52%), Flash 42678 B |
+| 6 firmware di banco | `pio run -d firmware -e i2c_scan -e motor_test -e sensor_test -e servo_test -e led_test -e calibration` | **SUCCESS** tutti |
+| Test Unity native | vedi sotto | **15/15** |
+| Test Python | `cd raspberry && python -m pytest -o addopts="" -q` | **129 passati**, 1 saltato (pty solo POSIX) |
+| Generatori | `python shared/generate_protocol.py`, `python shared/generate_pins.py` | Output identico ai file committati |
+
+Test nativi senza gcc (su Windows `pio test -e native` non trova il compilatore). Unity viene scaricato da `pio pkg install -e native`:
+
+```sh
+cd firmware
+U=.pio/libdeps/native/Unity/src
+python -m ziglang cc -c $U/unity.c -I $U -o unity.o
+python -m ziglang c++ -std=c++17 -I include -I $U test/test_native/test_protocol.cpp unity.o -o t.exe
+./t.exe
+```
+
+Su Linux/Raspberry `pio test -d firmware -e native` funziona direttamente con gcc.
+
+Nuovi test su `final`:
+- **C++:** assi IMU (`imu_frame.h`), segni dei cingoli e deadband (`drive_mix.h`), allineamento al muro frontale, rilevatore di stallo, fusione dei due sensori colore, calibrazione nero/argento, coerenza geometria e mappa sensori.
+- **Python:** `test_final_hardware.py` (soglie muro per lato, nessun ToF posteriore, `status_flags`, validazione config, mappa entro il limite del Mega) e `test_bringup_tools.py` (analizzatore I2C).
+
+Le sezioni seguenti descrivono la Fase B (`audit/finalize`) e restano come storico.
+
 ## Ambiente verificato (Fase B — 2026-12-11)
 
 - **Sistema:** Windows x64 (`win32`), Python **3.9.6** (`py -3.9`), `pytest 8.4.2`, `anyio 4.12.1`, `PyYAML`, `pyserial`, `numpy`, `opencv-python-headless`, `pypdf`.

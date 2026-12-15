@@ -4,6 +4,22 @@
 **Branch:** `audit/finalize`  
 **Stato complessivo:** Software e test automatici Python completati e verificati in simulazione; **robot NON pronto per la gara** fino al completamento delle risposte hardware (Sezione 2), compilazione PlatformIO in ambiente con toolchain AVR e prove fisiche su banco/pista.
 
+## Aggiornamento 2026-12-15 — branch `final`
+
+Questo aggiornamento **sostituisce** le voci "Bloccato da dato hardware" della matrice sotto, che descrive lo stato di `audit/finalize`.
+
+| Area | Stato su `final` |
+|---|---|
+| **Cablaggio** | Deciso per intero (`hardware/PINOUT.md`, `GUIDA_MONTAGGIO.md`). Pin assegnati: D2→D7, SF→D6, M1FB→A0, start D22, LED D24, servo D26, RST mux D28. Tutti i flag `HW_*_CONFIRMED` sono attivi, tranne gli encoder (assenti) |
+| **Sensori** | CN1/CN2 ToF frontali (coppia sinistra/destra), CN3/CN4 ToF laterali, CN5/CN6 colore. Nessun ToF posteriore: la retromarcia dopo una nera è a tempo |
+| **Compilazione** | Corretto l'errore di link di `audit/finalize` (`captureReset` e simboli heap dentro un namespace anonimo). Compilano il firmware `megaatmega2560` e tutti e 6 i firmware di banco |
+| **Test** | Unity native 15/15 (compilati con zig c++), pytest completo, nuovi test su assi IMU, segni dei motori, allineamento frontale, rilevatore di stallo, fusione dei due sensori colore, soglie muro per lato e analizzatore I2C |
+| **Correzioni di controllo** | Convenzione yaw allineata col Pi (orario positivo); assi IMU configurabili; rotazioni con deadband e aggancio alla griglia a 90°; allineamento e azzeramento yaw davanti ai muri; centratura nel corridoio; sensore colore cieco riconosciuto come `Unknown` (non più "nero"); D2 riabbassato su fault |
+| **Integrazione del lavoro di Denis Gaspari** | Rilevatore di stallo software, recupero del bus I2C, probe dell'IMU, scansione I2C con analizzatore, `run_bringup.py --monitor/--send/--log-dir`, audit (`AUDIT_DENIS.md`), foto PCB |
+| **Raspberry** | `status_flags` in telemetria: il Pi attende la calibrazione del Mega prima di muoversi. Soglie muro per lato dalla geometria. Inversioni a U spezzate in due rotazioni da 90°, così le camere laterali scansionano il muro frontale. Detector vittime creato una sola volta. Config compilata: mappa 26×26×3, dispenser bilaterale, 12 kit |
+
+Restano soltanto le prove fisiche: le misure, la calibrazione al banco, la visione su stampe reali e la pista.
+
 ---
 
 ## 1. Matrice di prontezza

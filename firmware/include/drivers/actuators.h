@@ -114,15 +114,18 @@ public:
         return true;
     }
 
+    // side 0 = left, 1 = right (single servo, pusher in the middle).
     bool start(uint8_t count, uint8_t side, uint32_t now) {
+        const bool sideOk = side == 0 || (side == 1 && config::TODO_DISPENSER_BOTH_SIDES);
         if (!config::HW_SERVO_CONFIRMED || TODO_PIN_SERVO < 0 ||
-            count == 0 || side != 0 || remaining_ != 0) {
+            count == 0 || !sideOk || remaining_ != 0) {
             return false;
         }
         remaining_ = count;
+        side_ = side;
         phase_ = 1;
         since_ = now;
-        servo_.write(config::SERVO_RELEASE_DEG);
+        servo_.write(releaseAngle());
         return true;
     }
 
@@ -144,7 +147,7 @@ public:
             }
             phase_ = 1;
             since_ = now;
-            servo_.write(config::SERVO_RELEASE_DEG);
+            servo_.write(releaseAngle());
         }
         return false;
     }
@@ -160,7 +163,12 @@ public:
     bool active() const { return remaining_ != 0; }
 
 private:
+    uint8_t releaseAngle() const {
+        return side_ == 1 ? config::SERVO_RELEASE_RIGHT_DEG : config::SERVO_RELEASE_LEFT_DEG;
+    }
+
     Servo servo_;
+    uint8_t side_{};
     uint8_t remaining_{};
     uint8_t phase_{};
     uint32_t since_{};

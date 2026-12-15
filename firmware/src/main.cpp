@@ -10,6 +10,23 @@
 using namespace rescue;
 using protocol::MessageType;
 
+// Preserve MCUSR across bootloader/reset so the Pi can distinguish WDRF vs PORF/BORF.
+// Must stay OUTSIDE the anonymous namespace: code placed in .init3 needs external linkage and
+// "used", otherwise the compiler drops it as unreferenced and resetCause is never written.
+uint8_t resetCause __attribute__((section(".noinit")));
+void captureReset() __attribute__((naked, used, section(".init3")));
+void captureReset() {
+    resetCause = MCUSR;
+    MCUSR = 0;
+    wdt_disable();
+}
+
+// avr-libc heap symbols (C linkage, global namespace) used by freeRam().
+extern "C" {
+extern int __heap_start;
+extern int* __brkval;
+}
+
 namespace {
 
 config::Calibration calibration;
@@ -43,18 +60,7 @@ bool started = false;
 bool runLocked = false;
 bool pendingCompletion = false;
 
-// Preserve MCUSR across bootloader/reset so the Pi can distinguish WDRF vs PORF/BORF.
-uint8_t resetCause __attribute__((section(".noinit")));
-void captureReset() __attribute__((naked, section(".init3")));
-void captureReset() {
-    resetCause = MCUSR;
-    MCUSR = 0;
-    wdt_disable();
-}
-
 int freeRam() {
-    extern int __heap_start;
-    extern int* __brkval;
     int local = 0;
     return int(&local) - int(__brkval ? __brkval : &__heap_start);
 }
@@ -169,16 +175,19 @@ bool handleCalibration(const link::Frame& frame, uint32_t now) {
         pendingCompletion = true;
         return true;
     }
-    const bool floorStale = !measurements.floorValid ||
-                            (now - measurements.floorAt > config::SENSOR_STALE_MS);
+    // Floor calibration needs BOTH colour sensors fresh: thresholds are shared.
+    const bool floorStale = !sensors.floorSensorValid(config::FLOOR_LEFT, now) ||
+                            !sensors.floorSensorValid(config::FLOOR_RIGHT, now);
     if (what < 3 && floorStale) {
         serial.fail(frame.sequence, uint8_t(control::Failure::SensorLost));
         return true;
     }
+    const uint16_t left = sensors.floorSample(config::FLOOR_LEFT).clear;
+    const uint16_t right = sensors.floorSample(config::FLOOR_RIGHT).clear;
     if (what == 1) {
-        calibration.floorBlackClear = sensors.floorSample().clear + 10;
+        drivers::calibrateBlackFloor(calibration, left, right);
     } else if (what == 2) {
-        calibration.floorSilverClear = sensors.floorSample().clear;
+        drivers::calibrateSilverFloor(calibration, left, right);
     } else {
         drivers::CalibrationStore::save(calibration);
     }
@@ -197,7 +206,7 @@ void handleAction(const link::Frame& frame, uint32_t now) {
         serial.fail(frame.sequence, uint8_t(control::Failure::Unsafe));
         return;
     }
-    if (pendingCompletion) {
+    if (pendingCompletion || (isMotion && sensors.calibrating())) {
         serial.fail(frame.sequence, uint8_t(control::Failure::Busy));
         return;
     }
@@ -272,6 +281,20 @@ void dispatchCommand(const link::Frame& frame, uint32_t now) {
     handleAction(frame, now);
 }
 
+// Telemetry byte 23 (status_flags), decoded by the Pi:
+// bit0 hardware flags on, bit1 motion calibrated (speeds measured), bit2 IMU axes plausible,
+// bit3 gyro calibration running, bit4 all six mux sensors answered at boot.
+uint8_t statusFlags() {
+    uint8_t flags = 0;
+    if (config::HARDWARE_CONFIRMED) flags |= 1;
+    if (calibration.motionCalibrated && calibration.speedMmPerSecond > 0 &&
+        calibration.reverseSpeedMmPerSecond > 0) flags |= 2;
+    if (measurements.imuValid && measurements.upGravity >= 4.9f) flags |= 4;
+    if (sensors.calibrating()) flags |= 8;
+    if (sensors.availableMask() == 0x3F) flags |= 16;
+    return flags;
+}
+
 void sendTelemetry(uint32_t now) {
     uint8_t payload[32]{};
     for (uint8_t i = 0; i < 4; ++i) {
@@ -289,8 +312,8 @@ void sendTelemetry(uint32_t now) {
     payload[20] = mirror.heading();
     payload[21] = started;
     payload[22] = motor.stopped();
-    payload[23] = config::HARDWARE_CONFIRMED;
-    const auto rawFloor = sensors.floorSample();
+    payload[23] = statusFlags();
+    const auto rawFloor = sensors.floorSample(config::FLOOR_LEFT);
     link::write16(payload + 24, rawFloor.red);
     link::write16(payload + 26, rawFloor.green);
     link::write16(payload + 28, rawFloor.blue);
@@ -309,6 +332,9 @@ void setup() {
     light.begin();
     dispenser.begin();
     sensors.begin();
+    // Fresh gyro bias at every boot (robot standing still on the start tile or checkpoint):
+    // motion commands are refused with BUSY until the ~3 s calibration is done.
+    sensors.calibrateGyro();
     uint32_t boots = 0;
     EEPROM.get(256, boots);
     if (boots == 0xFFFFFFFFUL) {
@@ -360,7 +386,12 @@ void loop() {
             blueGuard.observe(measurements.floor == drivers::Floor::Blue,
                               motor.stopped(), now);
         }
-        if (motion.tick(now, measurements) && pendingCompletion) {
+        const bool finished = motion.tick(now, measurements);
+        float snappedYaw = 0;
+        if (motion.takeYawSnap(snappedYaw)) {
+            measurements.yaw = snappedYaw;
+        }
+        if (finished && pendingCompletion) {
             if (motion.error() == control::Failure::None &&
                 activeType == uint8_t(MessageType::MSG_TURN)) {
                 mirror.turned(activeTurn);
@@ -369,7 +400,7 @@ void loop() {
                      uint8_t(motion.error()));
         }
         motor.tick(measurements);
-        if (measurements.fault || measurements.current > calibration.maxCurrentAmps) {
+        if (measurements.fault) {
             if (pendingCompletion) {
                 complete(false, uint8_t(control::Failure::Fault));
             }

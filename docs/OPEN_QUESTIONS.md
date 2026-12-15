@@ -1,37 +1,55 @@
 # Domande aperte, assunzioni e placeholder
 
-## Stato della consegna software
+## Decisioni prese (2026-12-15)
 
-Firmware, applicazione Pi, disambiguazione post-LoP, simulatore e suite di test F0–F5 sono implementati.
-La lettura di `docs/inputs/Schematic_Kirby_2026-11-13.pdf` ha già risolto e confermato:
-- pin motore (`M1PWM=12`, `M1DIR=10`, `M2PWM=9`, `M2DIR=8`, I2C `SDA=20`/`SCL=21`);
-- **assenza** di `M2FB` su U3 (stallo M2 rilevato indirettamente tramite deriva yaw in `MotionController`);
-- posizione della IMU `U1` (`MOD-MPU-6050`) su **canale mux 6** (`TODO_IMU_BUS_CHANNEL = 6`);
-- mappatura reale TCA9548A: Ch 0 → CN1, Ch 1 → CN3, Ch 2 → CN2, Ch 3 → CN5, Ch 4 → CN6, Ch 5 → CN4, Ch 6 → U1, Ch 7 → NC.
+La squadra ha delegato tutte le scelte elettroniche e di cablaggio. Sono documentate in [`GUIDA_MONTAGGIO.md`](GUIDA_MONTAGGIO.md) e [`hardware/PINOUT.md`](hardware/PINOUT.md):
 
-Restano aperti **esclusivamente** i punti seguenti (necessari prima di abilitare `HW_MUX_SENSORS_CONFIRMED`, `HW_MOTORS_CONFIRMED` e i test su pista).
+- **Sensori:**
+  - CN1 ToF avanti-sinistra, CN2 ToF avanti-destra, CN3 ToF lato destro, CN4 ToF lato sinistro;
+  - CN5 e CN6 colore sotto davanti, sinistro e destro;
+  - IMU U1 sul canale 6;
+  - **nessun ToF posteriore**.
+- **Pin:**
+  - D2 → D7, SF → D6, M1FB → A0;
+  - start D22, LED D24, servo D26, RST mux D28;
+  - A0–A2 del mux e AD0 dell'IMU a GND, VDD di U3 a +5V.
+- **Motori:** M1 = cingolo sinistro, M2 = cingolo destro; versi verificati al banco (`motor_test`).
+- **Alimentazione:**
+  - due batterie 12 V;
+  - regolatore 12→5 V ≥ 3 A tra i pad `12V-S` e `5V-S` della PCB;
+  - Pi con batteria e regolatore propri;
+  - USB Pi↔Mega solo dati.
+- **IMU:** orientamento libero, assi trovati al banco (`sensor_test` `a`/`n`) e scritti in `IMU_UP_AXIS` / `IMU_FORWARD_AXIS`.
+- **Dispenser:** un servo bilaterale, 12 kit.
+- **Telecamere:** 2 USB laterali (lato 3 sinistra, lato 1 destra).
+- **Encoder:** assenti. Lo stallo è rilevato via software (ToF/IMU, rilevatore di Denis Gaspari).
+- **Campo:** mappa interna 26×26×3 (entro il limite di 2048 celle dello specchio del Mega).
 
----
+## Valori da misurare sul robot finito
 
-## Blocco schemi e hardware PCB
+Stime attualmente nel codice, da sostituire con misure reali (guida, sezione 9):
 
-- **Q0 — Seconda revisione schema (`Schematic_Kirby_2026-11-13__1_.pdf`):** il file non è presente in `docs/inputs/` (è presente solo il layout PCB `PCB_PCB_Kirby_2026-11-13_1.pdf`). Serve per confrontare le due revisioni schematiche.
-- **Q1 — `U3` pin `VDD` (pin 4 e 9) e `RST` di `U2`:** su `Schematic_Kirby_2026-11-13.pdf` entrambi i `VDD` di U3 e `RST` del TCA9548A risultano non connessi. Verificare se i moduli breakout li gestiscono internamente prima di alimentare.
-- **Q2 — Indirizzi reali I2C (`TODO_TCA9548A_ADDRESS`, `TODO_MPU6050_ADDRESS`):** `A0..A2` di U2 e `AD0` di U1 sono flottanti sullo schema; confermare `0x70` e `0x68` con `i2c_scan`.
+| Valore | Stima |
+|---|---|
+| `FRONT_TOF_OFFSET_MM` | 85 |
+| `SIDE_TOF_SPAN_MM` | 150 |
+| `SIDE_TOF_FORWARD_OFFSET_MM` | 0 |
+| `seconds_per_tile` / `seconds_per_turn` | 3,0 / 2,0 |
+| Angoli del servo | 90 / 30 / 150 |
+| Percorsi `/dev/v4l/by-path` delle due telecamere | `TODO_`: bloccano la partenza in gara finché non sono compilati |
 
-## Risposte hardware mancanti (Sezione 2)
+Le velocità, il PWM minimo di rotazione, il gyro bias e le soglie nero/argento sono misurati dal firmware `calibration` e salvati in EEPROM.
 
-1. **Sensori su CN1–CN6 (`TODO_SENSOR_CHANNEL_MAP`):** quali CN1–CN6 ospitano VL53L1X (e con quale orientamento 0/1/2/3) e quali APDS9960 (pavimento)? Verificare compatibilità 5 V dei breakout rispetto ai pull-up `RN1`/`RN2` a `+5V`.
-2. **Encoder (`TODO_ENCODER_PRESENT`, `TODO_PIN_ENCODER_*`):** non presenti sullo schema; confermare se assenti o montati esternamente e su quali pin interrupt.
-3. **Attuatori e comandi esterni alla PCB:** pin reali di `TODO_PIN_SERVO`, `TODO_PIN_IDENTIFICATION_LIGHT`, `TODO_PIN_START_BUTTON`, eventuale `TODO_PIN_POWER_CUT_SENSE`, `TODO_PIN_M1_FB`, `TODO_PIN_MOTOR_SF`.
-4. **Filo volante `D2`:** **nessuna assegnazione nel firmware** fino a istruzione esplicita (pin Mega oppure `+5V` fisso tramite pull-up).
-5. **Camere (`TODO_CAMERA_CONFIG`, `TODO_CAMERA_DISPENSER_SIDE_MAPPING`):** modello, CSI/USB, numero, orientamento e corrispondenza lato ToF ↔ lato dispenser.
-6. **Dispenser (`TODO_KIT_CAPACITY`, `TODO_DISPENSER_SIDES`, `TODO_SERVO_TIMING`):** un lato o entrambi, capacità reale, angoli `SERVO_HOME_DEG`/`SERVO_RELEASE_DEG` e tempi reali.
-7. **Collegamento Pi ↔ Mega:** confermare USB (`/dev/ttyACM0`) vs UART su pin (con level shifter 5 V ↔ 3,3 V).
-8. **Separazione alimentazione Pi (`TODO_PI_POWER_SEPARATE`):** verificare che `SW1` spenga Mega e motori lasciando acceso il Raspberry Pi, senza retroalimentazione USB.
-9. **Dimensioni massime del campo (`TODO_MAX_W`, `TODO_MAX_H`, `TODO_MAX_LEVELS`):** confermare il massimo atteso in gara (default prudente per il simulatore: 16×16×3 = 768 celle ≤ limite 2.048 celle del `MapMirror`).
-10. **Meccanica (`TODO_DRIVE_GEOMETRY`, `TODO_WHEEL_DIAMETER_MM`, `TODO_TRACK_WIDTH_MM`, `TODO_ROBOT_FOOTPRINT_MM`):** n. motori/ruote, diametro ruote, carreggiata, larghezza/lunghezza robot, rapporto di riduzione e distanza sensore pavimento → bordo anteriore (per formula riflesso nero).
+## Da confermare quando arriva l'hardware
+
+1. **Moduli sensore compatibili 5 V:** la PCB porta 5 V e pull-up a 5 V sui connettori. La guida (sezione 1) elenca i moduli adatti.
+2. **Modulo MC33926:** se ha un pin `EN`, va a +5V. Se `VDD` è già collegato sul modulo, il filo a mano è innocuo.
+3. **Tensione nominale dei motori:** con motori da 6 V non superare `maxPwm` 130.
 
 ## Chiarimento regolamentare da porre all'arbitro / comitato
 
-- **Q-REG-SBV (`§5.6.6`, `§5.6.7`, `§5.6.12`, pp. 25–26):** il regolamento definisce il punteggio di visita blu (30 alla prima visita, −10 per rivisita, min 0) ma non definisce esplicitamente se una tile blu rivisitata continui a valere `SBV = 1` nel Reliability Bonus e nell'Exit Bonus. Il codice usa di default `sbv_counts_revisited_tiles = true` (`len(ledger["blue"])`) e supporta l'opzione `false` per verifica comparativa. Chiedere conferma scritta al comitato/arbitro prima della gara.
+- **Q-REG-SBV (`§5.6.6`, `§5.6.7`, `§5.6.12`, pp. 25–26):**
+  - Il regolamento definisce il punteggio di visita blu: 30 alla prima visita, −10 per rivisita, minimo 0.
+  - Non dice però se una tile blu rivisitata continui a valere `SBV = 1` nel Reliability Bonus e nell'Exit Bonus.
+  - Il codice usa di default `sbv_counts_revisited_tiles = true` (`len(ledger["blue"])`) e supporta l'opzione `false` per confronto.
+  - Chiedere conferma scritta al comitato/arbitro prima della gara.
