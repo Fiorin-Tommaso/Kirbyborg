@@ -5,6 +5,7 @@ import asyncio
 import struct
 import time
 
+from .diagnostics import health_summary, missing_sensors
 from .exploration import Planner
 from .localization import heading_candidates, median_tof, observed_walls, safe_disambiguation, wall_thresholds
 from .logging import EventLog
@@ -51,6 +52,11 @@ class Controller:
         self._wall_thresholds = wall_thresholds(config)
         self._detector = None
         self._mega_wait_logged = None
+        self._last_health = 0.0
+        self._health_period = float(config.get("diagnostics", {}).get("health_log_s", 1.0))
+        self._missing_logged: set[str] | None = None
+        self._link_was_lost = False
+        self._health_grace_until = 0.0
         link.on(None, self.events.put_nowait)
 
     async def run_loop(self):
@@ -68,6 +74,9 @@ class Controller:
                     self.run.end()
                     break
                 self.run.link_lost = not self.link.connected
+                if self.run.link_lost != self._link_was_lost:
+                    self.log.write("link_lost" if self.run.link_lost else "link_restored", durable=True)
+                    self._link_was_lost = self.run.link_lost
                 if self.run.link_lost:
                     self._disconnect_since = self._disconnect_since or time.monotonic()
                     if time.monotonic() - self._disconnect_since >= self.config["serial"]["reconnect_delay_s"]:
@@ -97,7 +106,10 @@ class Controller:
                 try:
                     await asyncio.wait_for(self._step(), self.run.remaining)
                 except (LinkLostError, OSError, RuntimeError, asyncio.TimeoutError) as error:
-                    self.log.write("action_failed", error=str(error), durable=True)
+                    self.log.write(
+                        "action_failed", error=str(error), reason=getattr(error, "name", None),
+                        command=getattr(error, "command", None), durable=True,
+                    )
                     self.target = None
                     self.run.active_intent = None
                     self.run.save()
@@ -116,6 +128,22 @@ class Controller:
             for camera in self.cameras:
                 camera.close()
             self.log.write("controller_stopped", phase=self.run.phase.value, durable=True)
+
+    def _log_health(self) -> None:
+        """Periodic `health` record plus an immediate `sensor_change` when a sensor drops or returns."""
+        if time.monotonic() < self._health_grace_until:
+            return
+        missing = set(missing_sensors(self.telemetry["valid"]))
+        if self._missing_logged is not None and missing != self._missing_logged:
+            self.log.write(
+                "sensor_change", lost=sorted(missing - self._missing_logged),
+                returned=sorted(self._missing_logged - missing), durable=True,
+            )
+        self._missing_logged = missing
+        now = time.monotonic()
+        if self._health_period > 0 and now - self._last_health >= self._health_period:
+            self._last_health = now
+            self.log.write("health", **health_summary(self.telemetry))
 
     def _mega_ready(self) -> bool:
         """True when the Mega can accept motion: gyro calibrated, speeds measured, IMU axes ok."""
@@ -149,6 +177,9 @@ class Controller:
                         raise ValueError("Firmware protocol mismatch")
                     self._boot_epoch += 1
                     self.telemetry = None
+                    # Sensors need ~2 s after a Mega boot to start ranging: no sensor_change noise.
+                    self._missing_logged = None
+                    self._health_grace_until = time.monotonic() + 3.0
                     self._button_pending = False
                     self._restored = False
                     self._disambiguate_candidates.clear()
@@ -179,6 +210,7 @@ class Controller:
                         "floor_rgbc": list(values[15:19]),
                         "received": time.monotonic(),
                     }
+                    self._log_health()
                 elif frame.message_type == MessageType.BUTTON_PRESSED:
                     self._button_pending = True
                     if self._restored and self.run.pose.heading is not None:
@@ -188,7 +220,7 @@ class Controller:
                 elif frame.message_type == MessageType.EVENT:
                     await self._event(frame.payload)
                 elif frame.message_type == MessageType.LOG:
-                    self.log.write("firmware_log", text=frame.payload.decode("utf-8", "replace"))
+                    self.log.write("firmware_log", text=frame.payload.decode("utf-8", "replace"), durable=True)
             except (ValueError, RuntimeError) as error:
                 self.log.write("invalid_event", error=str(error), durable=True)
             finally:

@@ -436,7 +436,8 @@ class VirtualMega:
             payload = struct.pack("<4hhhhBH", *distances, 0, 0, 0, int(cell.floor), 0)
             stopped_flag = int(not self._motion_task or self._motion_task.done())
             payload += struct.pack(
-                "<BHBBBB", 3, 4096, int(self.pose.heading), int(self.started), stopped_flag,
+                # validity 0xFF: IMU, floor and all six mux sensors (bits 2..7) fresh.
+                "<BHBBBB", 0xFF, 4096, int(self.pose.heading), int(self.started), stopped_flag,
                 STATUS_VIRTUAL_READY,
             )
             payload += struct.pack("<4H", 100, 100, 100, 300)

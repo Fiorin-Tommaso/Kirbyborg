@@ -102,7 +102,7 @@ constexpr int8_t FLOOR_RIGHT = 1;
 enum class SensorKind : uint8_t { Disabled, ToF, Floor };
 struct SensorSlot { SensorKind kind; int8_t channel; int8_t direction; };
 // Slot i = connector CN(i+1). Mux channels from the schematic: CN1=ch0, CN2=ch2, CN3=ch1,
-// CN4=ch5, CN5=ch3, CN6=ch4. The cable plan lives in docs/GUIDA_MONTAGGIO.md, section 3.
+// CN4=ch5, CN5=ch3, CN6=ch4. The cable plan lives in docs/GUIDA_MONTAGGIO.md, section 4.
 constexpr SensorSlot TODO_SENSOR_CHANNEL_MAP[MAX_SENSOR_COUNT] = {
     {SensorKind::ToF, 0, DIR_FRONT_LEFT},    // CN1: ToF front-left
     {SensorKind::ToF, 2, DIR_FRONT_RIGHT},   // CN2: ToF front-right

@@ -4,6 +4,7 @@ from __future__ import annotations
 import argparse
 import asyncio
 import json
+import sys
 from pathlib import Path
 import time
 
@@ -106,6 +107,44 @@ async def calibrate(config, what):
         await link.close()
 
 
+def show_log(path: Path, follow: bool, only: str, skip_health: bool, color: bool, poll_s: float = 0.3,
+             stop=None) -> int:
+    """Print events.jsonl as readable Italian lines; with follow, keep printing new lines (like tail -f).
+
+    `stop` is a callable used by tests to end the follow loop.
+    """
+    from .diagnostics import format_record, level
+
+    levels = {"errori": {"ERRORE"}, "avvisi": {"ERRORE", "AVVISO"}, "tutto": {"ERRORE", "AVVISO", "INFO"}}[only]
+    position = 0
+    waiting_shown = False
+    while True:
+        if path.exists():
+            if path.stat().st_size < position:
+                position = 0  # file replaced (new run): start again from the top
+            with path.open("r", encoding="utf-8") as stream:
+                stream.seek(position)
+                while True:
+                    line = stream.readline()
+                    if not line or not line.endswith("\n"):
+                        break  # partial line still being written: read it next round
+                    position = stream.tell()
+                    try:
+                        record = json.loads(line)
+                    except ValueError:
+                        continue
+                    if skip_health and record.get("event") == "health":
+                        continue
+                    if level(record) in levels:
+                        print(format_record(record, color), flush=True)
+        elif not waiting_shown:
+            print(f"In attesa di {path} ...", flush=True)
+            waiting_shown = True
+        if not follow or (stop and stop()):
+            return 0
+        time.sleep(poll_s)
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description="Rescue Maze 2027 controller")
     parser.add_argument("--config", type=Path, default=DEFAULT_CONFIG)
@@ -127,9 +166,15 @@ def main(argv=None):
     calibration.add_argument("what", choices=["gyro", "black", "silver", "save"])
     replay = commands.add_parser("replay")
     replay.add_argument("log", type=Path)
+    log = commands.add_parser("log", help="Mostra il registro eventi in italiano (errori in rosso)")
+    log.add_argument("--file", type=Path, help="events.jsonl da leggere (default: quello di --state-dir)")
+    log.add_argument("-f", "--follow", action="store_true", help="Resta in ascolto e mostra i nuovi eventi")
+    log.add_argument("--solo", choices=["errori", "avvisi", "tutto"], default="tutto", help="Filtra per livello")
+    log.add_argument("--senza-stato", action="store_true", help="Nasconde le righe periodiche di stato")
     arguments = parser.parse_args(argv)
     config = load_config(arguments.config, arguments.command == "simulate")
-    sim_suffix = f"simulation-{arguments.seed}-{time.time_ns()}"
+    # Only `simulate` has --seed: every other command must not touch it.
+    sim_suffix = f"simulation-{getattr(arguments, 'seed', 0)}-{time.time_ns()}"
     sub_dir = sim_suffix if arguments.command == "simulate" else "current"
     directory = arguments.state_dir or (Path(config["runtime"]["state_directory"]) / sub_dir)
     if arguments.command == "simulate":
@@ -143,6 +188,12 @@ def main(argv=None):
                 arguments.width, arguments.height, arguments.levels, arguments.time_scale,
             )
         )
+    elif arguments.command == "log":
+        path = arguments.file or Path(directory) / "events.jsonl"
+        try:
+            show_log(path, arguments.follow, arguments.solo, arguments.senza_stato, sys.stdout.isatty())
+        except KeyboardInterrupt:
+            pass
     elif arguments.command == "replay":
         for record in EventLog(arguments.log).replay():
             print(json.dumps(record, ensure_ascii=False))

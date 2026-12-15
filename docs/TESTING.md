@@ -6,10 +6,10 @@ Ambiente: Windows x64, Python 3.13.1, PlatformIO con toolchain AVR scaricata, zi
 
 | Verifica | Comando | Risultato |
 |---|---|---|
-| Firmware di gara | `pio run -d firmware -e megaatmega2560` | **SUCCESS**: RAM 4259/8192 B (52%), Flash 42678 B |
+| Firmware di gara | `pio run -d firmware -e megaatmega2560` | **SUCCESS**: RAM 4549/8192 B (55%), Flash 45298 B |
 | 6 firmware di banco | `pio run -d firmware -e i2c_scan -e motor_test -e sensor_test -e servo_test -e led_test -e calibration` | **SUCCESS** tutti |
 | Test Unity native | vedi sotto | **15/15** |
-| Test Python | `cd raspberry && python -m pytest -o addopts="" -q` | **129 passati**, 1 saltato (pty solo POSIX) |
+| Test Python | `cd raspberry && python -m pytest -o addopts="" -q` | **139 passati**, 1 saltato (pty solo POSIX) |
 | Generatori | `python shared/generate_protocol.py`, `python shared/generate_pins.py` | Output identico ai file committati |
 
 Test nativi senza gcc (su Windows `pio test -e native` non trova il compilatore). Unity viene scaricato da `pio pkg install -e native`:

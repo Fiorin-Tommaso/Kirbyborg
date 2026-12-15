@@ -30,6 +30,10 @@ public:
     void rawAccel(float& x, float& y, float& z) const { x = accel_[0]; y = accel_[1]; z = accel_[2]; }
     bool imuReady() const { return imuReady_; }
     uint8_t availableMask() const;
+    // Bit i set = slot i of TODO_SENSOR_CHANNEL_MAP answered within SENSOR_STALE_MS.
+    uint8_t freshMask(uint32_t now) const;
+    // How many times the I2C bus was unstuck since boot (diagnostics).
+    uint16_t i2cRecoveries() const { return recoveries_; }
 
 private:
     void recoverI2cBus();
@@ -54,6 +58,8 @@ private:
     float accel_[3]{};
     uint32_t lastImu_{};
     uint32_t lastRecovery_{};
+    uint32_t slotAt_[config::MAX_SENSOR_COUNT]{};
+    uint16_t recoveries_{};
     FloorHysteresis hysteresis_[2];
     Floor floorState_[2]{Floor::Unknown, Floor::Unknown};
     uint32_t floorAt_[2]{};

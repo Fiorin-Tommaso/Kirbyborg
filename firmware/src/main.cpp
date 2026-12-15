@@ -49,6 +49,7 @@ uint32_t lastPi = 0;
 uint32_t lastControl = 0;
 uint32_t lastSensor = 0;
 uint32_t lastTelemetry = 0;
+uint32_t lastHealth = 0;
 uint32_t restoreSession = 0;
 uint8_t activeSequence = 0;
 uint8_t activeType = 0;
@@ -283,7 +284,8 @@ void dispatchCommand(const link::Frame& frame, uint32_t now) {
 
 // Telemetry byte 23 (status_flags), decoded by the Pi:
 // bit0 hardware flags on, bit1 motion calibrated (speeds measured), bit2 IMU axes plausible,
-// bit3 gyro calibration running, bit4 all six mux sensors answered at boot.
+// bit3 gyro calibration running, bit4 all six mux sensors answered at boot,
+// bit5 driver SF fault, bit6 sustained over-current.
 uint8_t statusFlags() {
     uint8_t flags = 0;
     if (config::HARDWARE_CONFIRMED) flags |= 1;
@@ -292,7 +294,58 @@ uint8_t statusFlags() {
     if (measurements.imuValid && measurements.upGravity >= 4.9f) flags |= 4;
     if (sensors.calibrating()) flags |= 8;
     if (sensors.availableMask() == 0x3F) flags |= 16;
+    if (motor.driverFault()) flags |= 32;
+    if (motor.overCurrent()) flags |= 64;
     return flags;
+}
+
+// Diagnostics for the Pi log (LOG frames, shown by `rescue log --follow`). Only changes are sent,
+// checked every 250 ms, so a flapping sensor cannot flood the link.
+struct HealthState {
+    uint8_t fresh = 0;
+    bool imu = false;
+    bool driverFault = false;
+    bool overCurrent = false;
+    bool calibrating = true;
+    uint16_t recoveries = 0;
+};
+HealthState health;
+
+void logf(const char* format, int a, int b = 0) {
+    char text[48];
+    snprintf(text, sizeof(text), format, a, b);
+    serial.log(text);
+}
+
+void monitorHealth(uint32_t now) {
+    // Grace period after boot: sensors start ranging and the gyro calibrates.
+    if (now < 2000) return;
+    const uint8_t fresh = sensors.freshMask(now);
+    const uint8_t present = sensors.availableMask();
+    for (uint8_t i = 0; i < config::MAX_SENSOR_COUNT; ++i) {
+        const uint8_t bit = uint8_t(1U << i);
+        if (!(present & bit) || (fresh & bit) == (health.fresh & bit)) continue;
+        logf((fresh & bit) ? "SENSORE_OK CN%d" : "SENSORE_PERSO CN%d", i + 1);
+    }
+    health.fresh = fresh;
+    if (measurements.imuValid != health.imu) {
+        serial.log(measurements.imuValid ? "IMU_OK" : "IMU_PERSA");
+        health.imu = measurements.imuValid;
+    }
+    if (motor.driverFault() && !health.driverFault) serial.log("GUASTO_DRIVER SF");
+    health.driverFault = motor.driverFault();
+    if (motor.overCurrent() && !health.overCurrent) {
+        logf("SOVRACORRENTE mA=%d", int(measurements.current * 1000));
+    }
+    health.overCurrent = motor.overCurrent();
+    if (sensors.i2cRecoveries() != health.recoveries) {
+        logf("I2C_SBLOCCATO volte=%d", int(sensors.i2cRecoveries()));
+        health.recoveries = sensors.i2cRecoveries();
+    }
+    if (health.calibrating && !sensors.calibrating()) {
+        logf("GYRO_PRONTO bias_cdps=%d", int(calibration.gyroBias * 100));
+    }
+    health.calibrating = sensors.calibrating();
 }
 
 void sendTelemetry(uint32_t now) {
@@ -306,8 +359,10 @@ void sendTelemetry(uint32_t now) {
     link::write16(payload + 12, int16_t(measurements.roll * 100));
     payload[14] = uint8_t(measurements.floor);
     link::write16(payload + 15, uint16_t(measurements.current * 1000));
+    // validity: bit0 IMU, bit1 floor class, bits2..7 = slots CN1..CN6 answered recently.
     payload[17] = (measurements.imuValid ? 1 : 0) |
-                  (measurements.floorValid ? 2 : 0);
+                  (measurements.floorValid ? 2 : 0) |
+                  uint8_t(sensors.freshMask(now) << 2);
     link::write16(payload + 18, freeRam());
     payload[20] = mirror.heading();
     payload[21] = started;
@@ -347,8 +402,10 @@ void setup() {
         payload[3 + i] = uint8_t(boots >> (8 * i));
     }
     serial.send(MessageType::MSG_BOOT, payload, sizeof(payload));
-    serial.log(config::HARDWARE_CONFIRMED ? "BOOT_SAFE"
-                                          : "TODO_HARDWARE: MOTORS_DISABLED");
+    // Which mux sensors answered at boot (bit0 = CN1 ... bit5 = CN6) and whether the IMU did.
+    logf(sensors.imuReady() ? "AVVIO sensori=0x%02X imu=1 motori=%d" : "AVVIO sensori=0x%02X imu=0 motori=%d",
+         sensors.availableMask(), motor.enabled() ? 1 : 0);
+    if (!calibration.motionCalibrated) serial.log("NON_CALIBRATO: fare 'v' nel firmware calibration");
     lastPi = millis();
     wdt_enable(WDTO_1S);
 }
@@ -422,6 +479,10 @@ void loop() {
         if (released) {
             emitEvent(control::Event::KitReleased, 1);
         }
+    }
+    if (now - lastHealth >= 250) {
+        lastHealth = now;
+        monitorHealth(now);
     }
     if (now - lastTelemetry >= config::TELEMETRY_PERIOD_MS) {
         lastTelemetry = now;

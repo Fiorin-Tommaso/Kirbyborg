@@ -335,6 +335,42 @@ python -m platformio run -d firmware -e megaatmega2560 --target upload --upload-
 
 Ad ogni accensione il Mega ricalibra il giroscopio per 3 secondi: **tenete il robot fermo** appena acceso. Poi collegate il Pi e seguite [`PRE_GARA_CHECKLIST.md`](PRE_GARA_CHECKLIST.md).
 
+### 8.8 Registro errori durante le prove con il Raspberry
+
+Quando il Raspberry comanda il robot (`rescue ... run`), tutto finisce nel file `events.jsonl` della cartella della run. Per seguirlo dal vivo in italiano, da un secondo terminale (SSH) sul Raspberry:
+
+```
+rescue --state-dir /var/lib/rescue-maze-2027/current log --follow
+```
+
+| Opzione | Effetto |
+|---|---|
+| `--solo errori` | Mostra solo gli errori (in rosso) |
+| `--solo avvisi` | Mostra errori e avvisi (in giallo) |
+| `--senza-stato` | Nasconde la riga di stato che arriva ogni secondo |
+
+La riga **stato** mostra ogni secondo:
+- le distanze dei 4 ToF (avanti, destra, dietro = -1, sinistra);
+- il pavimento;
+- la corrente;
+- i sensori che **mancano** (per esempio `MANCANO: CN5 colore sx`).
+
+Gli errori più utili da riconoscere:
+
+| Nel registro | Cosa controllare |
+|---|---|
+| `Mega dice: SENSORE_PERSO CN3` | Cavetto o connettore di CN3 |
+| `Mega dice: GUASTO_DRIVER SF` | Motori in corto o driver troppo caldo |
+| `Mega dice: SOVRACORRENTE` | Cingolo sinistro bloccato o frenato |
+| `Mega dice: I2C_SBLOCCATO` | Se succede spesso: cavetti I2C troppo lunghi o disturbi dai motori |
+| `comando FALLITO: ... sensor_lost` | Il Mega ha fermato un movimento perché un sensore non rispondeva |
+| `Mega riavviato per CALO DI TENSIONE` | Batteria A scarica o regolatore 1 sottodimensionato |
+| `Mega riavviato dal WATCHDOG` | Il programma del Mega si è bloccato: segnalatecelo con il file di log |
+| `collegamento col Mega PERSO` | Cavo USB, oppure SW1 spento |
+| `in attesa del Mega: mega_motion_not_calibrated` | Fare la calibrazione `v` (sezione 8.6) |
+
+Se il programma del Raspberry si chiude per un errore, il dettaglio è nel journal di sistema: `journalctl -u rescue -n 100`.
+
 ---
 
 ## 9. Valori da aggiornare nel codice dopo il montaggio

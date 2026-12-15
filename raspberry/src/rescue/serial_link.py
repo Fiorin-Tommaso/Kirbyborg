@@ -10,6 +10,7 @@ import zlib
 from collections import deque
 from typing import Protocol, Callable
 
+from .diagnostics import MegaCommandError
 from .codec import Frame, FrameParser, encode_frame
 from .protocol_gen import (
     ACK_TIMEOUT_S, HEARTBEAT_INTERVAL_S, HEARTBEAT_TIMEOUT_S,
@@ -114,13 +115,16 @@ class SerialLink:
         try:
             frame = await asyncio.wait_for(future, timeout)
             if frame.message_type == MessageType.CMD_FAIL:
-                raise RuntimeError(f"Mega command failed ({frame.payload.hex()})")
+                raise MegaCommandError(frame.payload)
             return frame
         finally:
             self._pending_done.pop(sequence, None)
 
     async def execute(self, kind: MessageType, payload: bytes = b"", timeout: float = 30) -> Frame:
-        return await self.wait_done(await self.command(kind, payload), timeout)
+        try:
+            return await self.wait_done(await self.command(kind, payload), timeout)
+        except MegaCommandError as error:
+            raise MegaCommandError(error.payload, kind.name) from None
 
     async def restore(self, snapshot: bytes) -> None:
         checksum = zlib.crc32(snapshot) & 0xFFFFFFFF

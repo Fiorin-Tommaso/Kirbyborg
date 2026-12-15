@@ -23,6 +23,9 @@ public:
     bool enabled() const { return enabled_; }
     bool stopped() const { return left_ == 0 && right_ == 0; }
     int16_t averagePwm() const { return int16_t((abs(left_) + abs(right_)) / 2); }
+    // Which protection tripped in the last tick (diagnostics: telemetry and LOG).
+    bool driverFault() const { return driverFault_; }
+    bool overCurrent() const { return overCurrent_; }
 
 private:
     static bool valid(int16_t pin) { return pin >= 0 && pin < NUM_DIGITAL_PINS; }
@@ -36,6 +39,8 @@ private:
     int16_t right_{};
     uint32_t overCurrentSince_{};
     bool enabled_{};
+    bool driverFault_{};
+    bool overCurrent_{};
 };
 
 }  // namespace rescue::drivers

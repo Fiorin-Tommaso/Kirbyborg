@@ -67,6 +67,8 @@ void MotorDriver::tick(Measurements& m) {
         overCurrentSince_ = 0;
     }
     const bool overCurrent = overCurrentSince_ && now - overCurrentSince_ >= config::OVERCURRENT_MS;
+    driverFault_ = sf;
+    overCurrent_ = overCurrent;
     m.fault = sf || overCurrent;
     if (m.fault) {
         stop();

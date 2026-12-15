@@ -57,12 +57,12 @@ Tutti i numeri multibyte sono little-endian. Le stringhe sono UTF-8 senza termin
 | 8,10,12 | yaw/pitch/roll, i16 centesimi di grado |
 | 14 | floor u8: normal0, black1, silver2, blue3, red4, unknown5 |
 | 15 | corrente u16 mA |
-| 17 | validità u8: bit0 IMU, bit1 pavimento |
+| 17 | validità u8: bit0 IMU, bit1 pavimento, bit2..7 sensori CN1..CN6 che hanno risposto negli ultimi 300 ms |
 | 18 | free SRAM u16 byte |
 | 20 | heading u8: N0 E1 S2 W3, 255 ignoto |
 | 21 | started u8 |
 | 22 | motori stopped u8 |
-| 23 | status_flags u8: bit0 flag hardware attivi, bit1 movimento calibrato (velocità misurate), bit2 IMU con assi plausibili, bit3 calibrazione gyro in corso, bit4 tutti e 6 i sensori del mux presenti. Il Pi non comanda movimenti finché bit1 e bit2 non sono a 1 e bit3 a 0 |
+| 23 | status_flags u8: bit0 flag hardware attivi, bit1 movimento calibrato (velocità misurate), bit2 IMU con assi plausibili, bit3 calibrazione gyro in corso, bit4 tutti e 6 i sensori del mux presenti all'avvio, bit5 guasto driver (SF), bit6 sovracorrente prolungata. Il Pi non comanda movimenti finché bit1 e bit2 non sono a 1 e bit3 a 0 |
 | 24,26,28,30 | floor R/G/B/Clear grezzi APDS9960, u16 ciascuno |
 
 Eventi 1 tile_entered (data=floor), 2 ramp_up, 3 ramp_down, 4 stairs, 5 speedbump, 6 black_avoided, 7 blue_wait_done, 8 stall, 9 kit_released (data=count). Le features sono candidati da calibrare/validare sul campo. Per ramp_up/down, data=1 indica cambio livello confermato dalla stima di altezza calibrata; data=0 non cambia z.
@@ -82,3 +82,18 @@ Heartbeat ogni 250 ms, timeout 1.000 ms. Perdita heartbeat, retry critico esauri
 Session u32 nuovo per ogni trasferimento. Il Mega è fermo e `ready=false` dal BEGIN; accetta soltanto offset contigui della sessione attiva. CRC32 IEEE riflesso 0xEDB88320, iniziale/finale XOR 0xFFFFFFFF, uguale a `zlib.crc32`. END valido committa atomico e produce DONE + READY. Chunk di vecchie sessioni, fuori ordine o stream incompleti non abilitano movimento.
 
 Lo stream contiene header di 20 byte (`<4sHHBBhhhHH`): `RSM1`, width, height, levels, heading, x/y/z, kits, bitmap bytes. Segue bitmap due bit per tile nell'ordine `((z*height)+y)*width+x`, poi JSON canonico dello stato completo. Bitmap: unknown0, visited1, black2, blue3. Il Mega verifica tutto lo stream ma mantiene solo bitmap/header; il Pi conserva mappa, ledger, timer e confidenza.
+
+## Messaggi LOG del Mega (diagnostica)
+
+Il Mega manda un frame `LOG` (testo) solo quando qualcosa cambia; il Pi li salva come `firmware_log` nel registro eventi.
+
+| Testo | Significato |
+|---|---|
+| `AVVIO sensori=0x3F imu=1 motori=1` | All'accensione: sensori del mux che hanno risposto (bit0 = CN1 … bit5 = CN6), IMU, driver motori abilitato |
+| `NON_CALIBRATO: ...` | Manca la calibrazione velocità (`v` nel firmware calibration): il robot non si muoverà |
+| `GYRO_PRONTO bias_cdps=N` | Calibrazione gyro finita (bias in centesimi di grado/s) |
+| `SENSORE_PERSO CNx` / `SENSORE_OK CNx` | Il sensore sul connettore CNx ha smesso di rispondere / è tornato |
+| `IMU_PERSA` / `IMU_OK` | IMU muta / tornata |
+| `GUASTO_DRIVER SF` | Il driver MC33926 segnala corto o surriscaldamento |
+| `SOVRACORRENTE mA=N` | Corrente del cingolo sinistro sopra `maxCurrentAmps` per più di 200 ms |
+| `I2C_SBLOCCATO volte=N` | Il bus I2C si era bloccato ed è stato sbloccato (N volte dall'avvio) |

@@ -45,6 +45,10 @@ geometry:
   tile_mm: 280
   front_tof_offset_mm: 85
   side_tof_span_mm: 150
+diagnostics:
+  # Ogni quanti secondi scrivere una riga "stato" (sensori, corrente, pavimento) nel registro eventi.
+  # 0 = disattivato. Leggere il registro con:  rescue --state-dir <cartella run> log --follow
+  health_log_s: 1.0
 exploration:
   dangerous_zone_cost: 50.0
   blue_revisit_cost: 12.0

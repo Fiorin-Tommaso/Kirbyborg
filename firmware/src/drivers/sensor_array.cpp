@@ -85,6 +85,17 @@ uint8_t SensorArray::availableMask() const {
     return mask;
 }
 
+uint8_t SensorArray::freshMask(uint32_t now) const {
+    uint8_t mask = 0;
+    for (uint8_t i = 0; i < config::MAX_SENSOR_COUNT; ++i) {
+        // ToF ranges every ~50 ms and the APDS9960 integrates for ~100 ms: 300 ms of silence = lost.
+        if (available_[i] && slotAt_[i] != 0 && now - slotAt_[i] <= config::SENSOR_STALE_MS) {
+            mask |= uint8_t(1U << i);
+        }
+    }
+    return mask;
+}
+
 bool SensorArray::floorSensorValid(uint8_t index, uint32_t now) const {
     return index < 2 && floorAt_[index] != 0 && now - floorAt_[index] <= config::SENSOR_STALE_MS;
 }
@@ -92,6 +103,7 @@ bool SensorArray::floorSensorValid(uint8_t index, uint32_t now) const {
 // Denis Gaspari (feature/hardware-integration): clock out a stuck slave, then restart Wire.
 // The TCA9548A reset line is pulsed too, so a mux stuck mid-transaction is released.
 void SensorArray::recoverI2cBus() {
+    ++recoveries_;
     Wire.clearWireTimeoutFlag();
     Wire.end();
     if (TODO_PIN_TCA9548A_RST >= 0) {
@@ -198,6 +210,7 @@ void SensorArray::readSlot(uint8_t i, uint32_t now, Measurements& m, bool& readS
             value = config::TOF_NO_TARGET_MM;
         }
         storeTof(slot.direction, value, now, m);
+        slotAt_[i] = now;
         readSomething = true;
     } else if (slot.kind == config::SensorKind::Floor && floor_[i].colorDataReady()) {
         const uint8_t k = slot.direction == config::FLOOR_RIGHT ? 1 : 0;
@@ -206,6 +219,7 @@ void SensorArray::readSlot(uint8_t i, uint32_t now, Measurements& m, bool& readS
         lastFloor_[k] = sample;
         floorState_[k] = hysteresis_[k].update(classifyFloor(sample, c_));
         floorAt_[k] = now;
+        slotAt_[i] = now;
         readSomething = true;
     }
 }
